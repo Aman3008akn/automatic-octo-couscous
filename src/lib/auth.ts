@@ -29,7 +29,6 @@ if (!process.env.NEXTAUTH_URL) {
  */
 export const authOptions: NextAuthOptions = {
   secret: NEXTAUTH_SECRET,
-  trustHost: true,
   session: { strategy: "jwt" },
   pages: {
     signIn: "/login",
