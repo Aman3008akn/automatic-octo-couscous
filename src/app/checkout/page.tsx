@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/supabase/hooks";
 import { createOrderFromCart } from "@/server/orders";
@@ -17,6 +17,7 @@ export default function CheckoutPage() {
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [email, setEmail] = useState("");
   const [line1, setLine1] = useState("");
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
@@ -45,12 +46,20 @@ export default function CheckoutPage() {
       });
   }, [router]);
 
+  const sessionEmail = session?.user?.email || "";
+  const isDemoAccountEmail = /\.(admin|local|test|invalid|localhost)$/i.test(sessionEmail);
+  const prefilledRef = useRef(false);
+
   useEffect(() => {
-    if (session?.user) {
-      if (!firstName && session.user.firstName) setFirstName(session.user.firstName);
-      if (!lastName && session.user.lastName) setLastName(session.user.lastName);
+    if (session?.user && !prefilledRef.current) {
+      prefilledRef.current = true;
+      if (session.user.firstName) setFirstName((prev) => prev || session.user?.firstName || "");
+      if (session.user.lastName) setLastName((prev) => prev || session.user?.lastName || "");
+      if (session.user.email && !/\.(admin|local|test|invalid|localhost)$/i.test(session.user.email)) {
+        setEmail((prev) => prev || session.user?.email || "");
+      }
     }
-  }, [session, firstName, lastName]);
+  }, [session]);
 
   async function handlePincodeChange(e: React.ChangeEvent<HTMLInputElement>) {
     const val = e.target.value.replace(/\D/g, "").slice(0, 6);
@@ -82,7 +91,10 @@ export default function CheckoutPage() {
     setError(null);
     setLoading(true);
 
+    const customerName = `${firstName.trim()} ${lastName.trim()}`.trim();
     const res = await createOrderFromCart({
+      customerName: customerName || undefined,
+      email: email.trim(),
       line1,
       line2: "",
       city,
@@ -165,6 +177,23 @@ export default function CheckoutPage() {
                       onChange={(e) => setLastName(e.target.value)}
                       className="w-full rounded-lg border border-line bg-gray-50/50 px-4 py-3 text-sm text-ink outline-none focus:border-navy-400 focus:bg-white transition-colors"
                     />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-navy-600 mb-1.5">Order Confirmation Email *</label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full rounded-lg border border-line bg-gray-50/50 px-4 py-3 text-sm text-ink outline-none focus:border-navy-400 focus:bg-white transition-colors"
+                    />
+                    {isDemoAccountEmail && (
+                      <p className="mt-1 text-xs text-amber-700 font-medium">
+                        Signed in with demo account ({sessionEmail}). Enter a real email address here to receive order confirmation mail.
+                      </p>
+                    )}
                   </div>
 
                   <div className="sm:col-span-2">

@@ -52,6 +52,21 @@ interface SendResellerDecisionEmailParams {
   reason?: string;
 }
 
+export type EmailDeliveryResult =
+  | { ok: true; messageId?: string }
+  | { ok: false; error: string };
+
+const NON_DELIVERABLE_DOMAIN_RE = /\.(admin|local|test|invalid|localhost)$/i;
+
+export function isDeliverableEmail(email?: string | null): boolean {
+  if (!email) return false;
+  const trimmed = email.trim();
+  const atIndex = trimmed.indexOf("@");
+  if (atIndex <= 0 || atIndex === trimmed.length - 1) return false;
+  const domain = trimmed.slice(atIndex + 1);
+  return !NON_DELIVERABLE_DOMAIN_RE.test(domain);
+}
+
 // Helper to get or create nodemailer transporter
 function getTransporter() {
   const host = process.env.SMTP_HOST;
@@ -65,6 +80,9 @@ function getTransporter() {
       port,
       secure: port === 465,
       auth: { user, pass },
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 10000,
     });
   }
 
@@ -72,8 +90,14 @@ function getTransporter() {
   return null;
 }
 
-const FROM_EMAIL = process.env.SMTP_FROM || `"Cartygo Marketplace" <orders@cartygo.com>`;
-const APP_URL = process.env.NEXTAUTH_URL || "http://localhost:3000";
+function getFromEmail() {
+  const user = process.env.SMTP_USER;
+  return process.env.SMTP_FROM || (user ? `"Cartygo Marketplace" <${user}>` : `"Cartygo Marketplace" <orders@cartygo.com>`);
+}
+
+function getAppUrl() {
+  return process.env.NEXTAUTH_URL || process.env.URL || "http://localhost:3000";
+}
 
 function formatINR(cents: number) {
   return new Intl.NumberFormat("en-IN", {
@@ -188,7 +212,7 @@ export async function sendOrderConfirmationEmail(params: SendOrderConfirmationPa
 
           <!-- CTA Button -->
           <div style="text-align: center; padding: 0 32px 32px 32px;">
-            <a href="${APP_URL}/orders?placed=${orderNumber}" style="display: inline-block; background: #0B101D; color: #E8A33D; text-decoration: none; padding: 14px 28px; border-radius: 10px; font-weight: 800; font-size: 14px; letter-spacing: 0.5px;">
+            <a href="${getAppUrl()}/orders?placed=${orderNumber}" style="display: inline-block; background: #0B101D; color: #E8A33D; text-decoration: none; padding: 14px 28px; border-radius: 10px; font-weight: 800; font-size: 14px; letter-spacing: 0.5px;">
               TRACK YOUR ORDER →
             </a>
           </div>
@@ -207,7 +231,7 @@ export async function sendOrderConfirmationEmail(params: SendOrderConfirmationPa
     </html>
   `;
 
-  await deliverEmail({
+  return deliverEmail({
     to: toEmail,
     subject,
     html,
@@ -266,7 +290,7 @@ export async function sendOrderCancellationEmail(params: SendOrderCancellationPa
             }
 
             <div style="text-align: center; margin-top: 24px;">
-              <a href="${APP_URL}" style="display: inline-block; background: #0B101D; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 700; font-size: 13px;">
+              <a href="${getAppUrl()}" style="display: inline-block; background: #0B101D; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 700; font-size: 13px;">
                 RETURN TO MARKETPLACE
               </a>
             </div>
@@ -283,7 +307,7 @@ export async function sendOrderCancellationEmail(params: SendOrderCancellationPa
     </html>
   `;
 
-  await deliverEmail({
+  return deliverEmail({
     to: toEmail,
     subject,
     html,
@@ -335,7 +359,7 @@ export async function sendOrderStatusUpdateEmail(params: SendOrderStatusUpdatePa
             }
 
             <div style="text-align: center; margin-top: 24px;">
-              <a href="${APP_URL}/orders" style="display: inline-block; background: #0B101D; color: #E8A33D; text-decoration: none; padding: 12px 26px; border-radius: 8px; font-weight: 800; font-size: 13px;">
+              <a href="${getAppUrl()}/orders" style="display: inline-block; background: #0B101D; color: #E8A33D; text-decoration: none; padding: 12px 26px; border-radius: 8px; font-weight: 800; font-size: 13px;">
                 VIEW ORDER DETAILS
               </a>
             </div>
@@ -349,7 +373,7 @@ export async function sendOrderStatusUpdateEmail(params: SendOrderStatusUpdatePa
     </html>
   `;
 
-  await deliverEmail({
+  return deliverEmail({
     to: toEmail,
     subject,
     html,
@@ -430,11 +454,11 @@ export async function sendResellerApprovalEmail(params: SendResellerDecisionEmai
 
           <!-- Primary CTA -->
           <div style="text-align: center; padding: 0 32px 32px 32px;">
-            <a href="${APP_URL}/reseller/dashboard" style="display: inline-block; background: #0B101D; color: #F59E0B; text-decoration: none; padding: 15px 32px; border-radius: 10px; font-weight: 800; font-size: 14px; letter-spacing: 0.5px; border: 1px solid #F59E0B;">
+            <a href="${getAppUrl()}/reseller/dashboard" style="display: inline-block; background: #0B101D; color: #F59E0B; text-decoration: none; padding: 15px 32px; border-radius: 10px; font-weight: 800; font-size: 14px; letter-spacing: 0.5px; border: 1px solid #F59E0B;">
               OPEN RETAILER DASHBOARD →
             </a>
             <div style="margin-top: 10px; font-size: 12px; color: #64748B;">
-              Direct access: <a href="${APP_URL}/reseller/dashboard" style="color: #2563EB;">${APP_URL}/reseller/dashboard</a>
+              Direct access: <a href="${getAppUrl()}/reseller/dashboard" style="color: #2563EB;">${getAppUrl()}/reseller/dashboard</a>
             </div>
           </div>
 
@@ -450,7 +474,7 @@ export async function sendResellerApprovalEmail(params: SendResellerDecisionEmai
     </html>
   `;
 
-  await deliverEmail({
+  return deliverEmail({
     to: toEmail,
     subject,
     html,
@@ -527,7 +551,7 @@ export async function sendResellerRejectionEmail(params: SendResellerDecisionEma
     </html>
   `;
 
-  await deliverEmail({
+  return deliverEmail({
     to: toEmail,
     subject,
     html,
@@ -580,7 +604,7 @@ export async function sendResellerInfoRequestedEmail(params: SendResellerDecisio
             }
 
             <div style="text-align: center; margin-top: 24px;">
-              <a href="${APP_URL}/reseller/onboarding" style="display: inline-block; background: #0B101D; color: #F59E0B; text-decoration: none; padding: 13px 26px; border-radius: 8px; font-weight: 800; font-size: 13px; border: 1px solid #F59E0B;">
+              <a href="${getAppUrl()}/reseller/onboarding" style="display: inline-block; background: #0B101D; color: #F59E0B; text-decoration: none; padding: 13px 26px; border-radius: 8px; font-weight: 800; font-size: 13px; border: 1px solid #F59E0B;">
                 UPDATE RETAILER APPLICATION →
               </a>
             </div>
@@ -594,7 +618,7 @@ export async function sendResellerInfoRequestedEmail(params: SendResellerDecisio
     </html>
   `;
 
-  await deliverEmail({
+  return deliverEmail({
     to: toEmail,
     subject,
     html,
@@ -604,30 +628,55 @@ export async function sendResellerInfoRequestedEmail(params: SendResellerDecisio
 /**
  * Underlying email delivery handler with automatic fallback
  */
-async function deliverEmail({ to, subject, html }: { to: string; subject: string; html: string }) {
+async function deliverEmail({ to, subject, html }: { to: string; subject: string; html: string }): Promise<EmailDeliveryResult> {
+  const recipient = to.trim();
+  const domain = recipient.split("@")[1] || "";
+
+  if (!recipient || !domain) {
+    const msg = `Invalid recipient email address: "${to}"`;
+    console.warn(`[Email Skipped] ${msg}`);
+    return { ok: false, error: msg };
+  }
+
+  if (NON_DELIVERABLE_DOMAIN_RE.test(domain)) {
+    const msg = `Recipient "${recipient}" uses a non-deliverable demo/local domain (.${domain.split(".").pop()}).`;
+    console.warn(`[Email Skipped] ${msg}`);
+    return { ok: false, error: msg };
+  }
+
   const transporter = getTransporter();
 
   if (transporter) {
     try {
-      await transporter.sendMail({
-        from: FROM_EMAIL,
-        to,
+      const info = await transporter.sendMail({
+        from: getFromEmail(),
+        to: recipient,
         subject,
         html,
       });
-      console.log(`[Email Sent] Successfully delivered to ${to}: "${subject}"`);
-      return;
+
+      if (Array.isArray(info.rejected) && info.rejected.length > 0 && (!info.accepted || info.accepted.length === 0)) {
+        const msg = `SMTP server rejected recipient: ${recipient}`;
+        console.error(`[Email Error] ${msg}`);
+        return { ok: false, error: msg };
+      }
+
+      console.log(`[Email Sent] Delivered to ${recipient} (messageId: ${info.messageId}): "${subject}"`);
+      return { ok: true, messageId: info.messageId };
     } catch (err) {
-      console.error(`[Email Error] Failed to send email via SMTP to ${to}:`, err);
+      const errorMsg = err instanceof Error ? err.message : String(err);
+      console.error(`[Email Error] Failed to send email via SMTP to ${recipient}:`, err);
+      return { ok: false, error: errorMsg };
     }
   }
 
-  // Fallback if no SMTP configured or error in dev:
+  // Fallback if no SMTP configured in dev:
   console.log(`\n======================================================`);
   console.log(`📧 [Cartygo Email Dispatch Fallback]`);
-  console.log(`To: ${to}`);
+  console.log(`To: ${recipient}`);
   console.log(`Subject: ${subject}`);
   console.log(`Time: ${new Date().toISOString()}`);
   console.log(`Notice: To send live emails over internet, configure SMTP_HOST, SMTP_USER, SMTP_PASS in .env`);
   console.log(`======================================================\n`);
+  return { ok: false, error: "SMTP is not configured (missing SMTP_HOST, SMTP_USER, or SMTP_PASS)." };
 }

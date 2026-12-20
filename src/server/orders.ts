@@ -9,9 +9,12 @@ import {
   sendOrderConfirmationEmail,
   sendOrderCancellationEmail,
   sendOrderStatusUpdateEmail,
+  isDeliverableEmail,
 } from "@/lib/email";
 
 const checkoutSchema = z.object({
+  customerName: z.string().trim().min(1).optional(),
+  email: z.string().trim().email("Valid email address is required.").optional().or(z.literal("")),
   line1: z.string().min(3, "Street address is required."),
   line2: z.string().optional(),
   city: z.string().min(2, "City is required."),
@@ -25,8 +28,48 @@ const checkoutSchema = z.object({
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
 
 export type OrderActionResult =
-  | { ok: true; orderId: string; orderNumber: string }
+  | { ok: true; orderId: string; orderNumber: string; emailSent?: boolean; emailWarning?: string }
   | { ok: false; error: string; code?: string };
+
+/** Resolve the recipient email and display name from explicit checkout input or session user. */
+function resolveCheckoutRecipient(
+  explicitEmail: string | undefined,
+  explicitName: string | undefined,
+  sessionUser: { email?: string | null; name?: string | null }
+) {
+  const trimmedEmail = explicitEmail?.trim() || undefined;
+  const recipientEmail =
+    trimmedEmail ||
+    (isDeliverableEmail(sessionUser.email) ? sessionUser.email ?? undefined : undefined) ||
+    sessionUser.email ||
+    undefined;
+  const customerName =
+    explicitName?.trim() ||
+    sessionUser.name ||
+    recipientEmail?.split("@")[0] ||
+    "Customer";
+
+  return { recipientEmail, customerName };
+}
+
+/** Resolve recipient email and display name for an existing order's notifications. */
+function resolveOrderNotificationRecipient(order: {
+  shippingAddress: unknown;
+  user?: { name?: string | null; email?: string | null } | null;
+}) {
+  const addressSnapshot = order.shippingAddress as { email?: string; customerName?: string } | null;
+  const recipientEmail =
+    (addressSnapshot?.email && isDeliverableEmail(addressSnapshot.email) ? addressSnapshot.email : null) ||
+    order.user?.email ||
+    undefined;
+  const customerName =
+    addressSnapshot?.customerName ||
+    order.user?.name ||
+    recipientEmail?.split("@")[0] ||
+    "Customer";
+
+  return { recipientEmail, customerName };
+}
 
 /**
  * Transactional checkout & order creation from cart.
@@ -51,6 +94,11 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
   // Generate unique human-friendly order number
   const randNum = Math.floor(10000 + Math.random() * 90000);
   const orderNumber = `CTG-${new Date().getFullYear()}-${randNum}`;
+  const { recipientEmail, customerName } = resolveCheckoutRecipient(
+    data.email,
+    data.customerName,
+    session.user
+  );
 
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -104,6 +152,8 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
         currency: "INR",
         paymentMethod: data.paymentMethod,
         shippingAddress: {
+          customerName,
+          ...(recipientEmail ? { email: recipientEmail } : {}),
           line1: data.line1,
           line2: data.line2,
           city: data.city,
@@ -161,33 +211,47 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
       return { order, orderNumber: order.orderNumber };
     });
 
-    // 7. Dispatch asynchronous Order Confirmation Email
-    if (session.user.email) {
-      sendOrderConfirmationEmail({
-        toEmail: session.user.email,
-        customerName: session.user.name || session.user.email.split("@")[0] || "Customer",
-        orderNumber: result.orderNumber,
-        items: cart.items.map((i) => ({
-          title: i.title,
-          quantity: i.quantity,
-          unitPriceCents: i.unitPriceCents,
-          sku: i.sku,
-        })),
-        totalCents: cart.totalCents,
-        paymentMethod: data.paymentMethod,
-        shippingAddress: {
-          line1: data.line1,
-          line2: data.line2,
-          city: data.city,
-          state: data.state,
-          postalCode: data.postalCode,
-          country: data.country,
-          phone: data.phone,
-        },
-      }).catch((err) => console.error("Error sending order confirmation email:", err));
+    // 7. Dispatch Order Confirmation Email (awaited so serverless/requests complete delivery)
+    let emailSent = false;
+    let emailWarning: string | undefined;
+
+    if (recipientEmail) {
+      try {
+        const emailRes = await sendOrderConfirmationEmail({
+          toEmail: recipientEmail,
+          customerName,
+          orderNumber: result.orderNumber,
+          items: cart.items.map((i) => ({
+            title: i.title,
+            quantity: i.quantity,
+            unitPriceCents: i.unitPriceCents,
+            sku: i.sku,
+          })),
+          totalCents: cart.totalCents,
+          paymentMethod: data.paymentMethod,
+          shippingAddress: {
+            line1: data.line1,
+            line2: data.line2,
+            city: data.city,
+            state: data.state,
+            postalCode: data.postalCode,
+            country: data.country,
+            phone: data.phone,
+          },
+        });
+        emailSent = emailRes.ok;
+        if (!emailRes.ok) {
+          emailWarning = emailRes.error;
+        }
+      } catch (err) {
+        console.error("Error sending order confirmation email:", err);
+        emailWarning = err instanceof Error ? err.message : "Failed to send confirmation email.";
+      }
+    } else {
+      emailWarning = "No email address available for this order.";
     }
 
-    return { ok: true, orderId: result.order.id, orderNumber: result.orderNumber };
+    return { ok: true, orderId: result.order.id, orderNumber: result.orderNumber, emailSent, emailWarning };
   } catch (error) {
     console.error("Error creating order from cart:", error);
     return { ok: false, error: (error as Error).message };
@@ -398,15 +462,21 @@ export async function updateFulfillmentStatus(orderId: string, toStatus: OrderSt
     });
 
     // Dispatch Order Status Update Email
-    if (order.user?.email) {
-      sendOrderStatusUpdateEmail({
-        toEmail: order.user.email,
-        customerName: order.user.name || order.user.email.split("@")[0] || "Customer",
-        orderNumber: order.orderNumber,
-        status: toStatus,
-        trackingNumber,
-        carrier,
-      }).catch((err) => console.error("Error sending order status email:", err));
+    const { recipientEmail, customerName } = resolveOrderNotificationRecipient(order);
+
+    if (recipientEmail) {
+      try {
+        await sendOrderStatusUpdateEmail({
+          toEmail: recipientEmail,
+          customerName,
+          orderNumber: order.orderNumber,
+          status: toStatus,
+          trackingNumber,
+          carrier,
+        });
+      } catch (err) {
+        console.error("Error sending order status email:", err);
+      }
     }
 
     return { ok: true };
@@ -481,14 +551,20 @@ export async function cancelOrder(orderId: string) {
   });
 
   // Dispatch Order Cancellation Email
-  if (order.user?.email) {
-    sendOrderCancellationEmail({
-      toEmail: order.user.email,
-      customerName: order.user.name || order.user.email.split("@")[0] || "Customer",
-      orderNumber: order.orderNumber,
-      paymentMethod: order.paymentMethod || "COD",
-      totalCents: order.totalCents,
-    }).catch((err) => console.error("Error sending order cancellation email:", err));
+  const { recipientEmail, customerName } = resolveOrderNotificationRecipient(order);
+
+  if (recipientEmail) {
+    try {
+      await sendOrderCancellationEmail({
+        toEmail: recipientEmail,
+        customerName,
+        orderNumber: order.orderNumber,
+        paymentMethod: order.paymentMethod || "COD",
+        totalCents: order.totalCents,
+      });
+    } catch (err) {
+      console.error("Error sending order cancellation email:", err);
+    }
   }
 
   return { ok: true };
