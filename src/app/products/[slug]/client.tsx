@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/supabase/hooks";
 import { addToCart } from "@/server/cart";
 import { Button } from "@/components/ui/button";
+import { notifyCartUpdated } from "@/lib/cart-events";
 import { Card, CardContent } from "@/components/ui/card";
 import { ProductReviews } from "@/components/storefront/product-reviews";
 import { RelatedProducts } from "@/components/storefront/related-products";
@@ -76,8 +77,10 @@ export default function ProductDetailClient({
     if (!res.ok) {
       setError(res.error);
     } else if (isBuyNow) {
+      notifyCartUpdated(res.cartCount);
       router.push("/checkout");
     } else {
+      notifyCartUpdated(res.cartCount);
       setAddedSuccess(true);
       setTimeout(() => setAddedSuccess(false), 3000);
     }
