@@ -20,6 +20,7 @@ export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<Awaited<ReturnType<typeof getAllOrdersAdmin>>>([]);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<{ type: "success" | "warning"; text: string } | null>(null);
 
   useEffect(() => {
     fetchOrders();
@@ -37,14 +38,26 @@ export default function AdminOrdersPage() {
     }
   };
 
-  const handleStatusChange = async (orderId: string, newStatus: OrderStatus) => {
+  const handleStatusChange = async (orderId: string, orderNumber: string, newStatus: OrderStatus) => {
     setUpdating(orderId);
+    setStatusNotice(null);
     try {
       const res = await updateOrderStatusAdmin(orderId, newStatus);
       if (res.ok) {
         setOrders((prev) =>
           prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
         );
+        if (res.emailSent) {
+          setStatusNotice({
+            type: "success",
+            text: `Order #${orderNumber} marked ${newStatus} — notification email sent.`,
+          });
+        } else if (res.emailWarning) {
+          setStatusNotice({
+            type: "warning",
+            text: `Order #${orderNumber} marked ${newStatus}, but email was not sent: ${res.emailWarning}`,
+          });
+        }
       } else {
         alert("Failed to update status: " + res.error);
       }
@@ -68,6 +81,21 @@ export default function AdminOrdersPage() {
           <p className="text-sm text-navy-500">Track and manage all customer orders.</p>
         </div>
       </div>
+
+      {statusNotice && (
+        <div
+          className={`mb-6 flex items-center justify-between rounded-xl border px-4 py-3 text-xs font-semibold ${
+            statusNotice.type === "success"
+              ? "border-success/30 bg-success/10 text-success"
+              : "border-amber-400/40 bg-amber-400/15 text-amber-800"
+          }`}
+        >
+          <span>{statusNotice.text}</span>
+          <button type="button" onClick={() => setStatusNotice(null)} className="ml-4 underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className="bg-white rounded-xl shadow-sm border border-line overflow-hidden">
         <div className="overflow-x-auto">
@@ -96,8 +124,12 @@ export default function AdminOrdersPage() {
                     </p>
                   </td>
                   <td className="px-6 py-4">
-                    <p className="font-bold text-navy-900">{order.user?.name || "Unknown"}</p>
-                    <p className="text-xs text-navy-500">{order.user?.email}</p>
+                    <p className="font-bold text-navy-900">
+                      {(order.shippingAddress as any)?.customerName || order.user?.name || "Unknown"}
+                    </p>
+                    <p className="text-xs text-navy-500">
+                      {(order.shippingAddress as any)?.email || order.user?.email}
+                    </p>
                   </td>
                   <td className="px-6 py-4">
                     {order.shippingAddress ? (
@@ -138,7 +170,7 @@ export default function AdminOrdersPage() {
                       className="text-sm border border-line rounded px-2 py-1 bg-white focus:outline-none focus:border-amber-500 disabled:opacity-50"
                       value={order.status}
                       disabled={updating === order.id}
-                      onChange={(e) => handleStatusChange(order.id, e.target.value as OrderStatus)}
+                      onChange={(e) => handleStatusChange(order.id, order.orderNumber, e.target.value as OrderStatus)}
                     >
                       {ALL_STATUSES.map((status) => (
                         <option key={status} value={status}>

@@ -10,6 +10,7 @@ import {
   sendOrderCancellationEmail,
   sendOrderStatusUpdateEmail,
   isDeliverableEmail,
+  resolveOrderNotificationRecipient,
 } from "@/lib/email";
 
 const checkoutSchema = z.object({
@@ -46,25 +47,6 @@ function resolveCheckoutRecipient(
   const customerName =
     explicitName?.trim() ||
     sessionUser.name ||
-    recipientEmail?.split("@")[0] ||
-    "Customer";
-
-  return { recipientEmail, customerName };
-}
-
-/** Resolve recipient email and display name for an existing order's notifications. */
-function resolveOrderNotificationRecipient(order: {
-  shippingAddress: unknown;
-  user?: { name?: string | null; email?: string | null } | null;
-}) {
-  const addressSnapshot = order.shippingAddress as { email?: string; customerName?: string } | null;
-  const recipientEmail =
-    (addressSnapshot?.email && isDeliverableEmail(addressSnapshot.email) ? addressSnapshot.email : null) ||
-    order.user?.email ||
-    undefined;
-  const customerName =
-    addressSnapshot?.customerName ||
-    order.user?.name ||
     recipientEmail?.split("@")[0] ||
     "Customer";
 
@@ -305,6 +287,48 @@ export async function confirmOrderPayment(orderId: string, paymentIntentId: stri
   return { ok: true };
 }
 
+/** Enrich order items with product slug, primary image URL, and seller name in one batched query. */
+async function enrichOrderItems<T extends { variantId: string }>(items: T[]) {
+  const variantIds = Array.from(
+    new Set(items.map((item) => item.variantId).filter((id) => /^[0-9a-fA-F]{24}$/.test(id)))
+  );
+
+  if (variantIds.length === 0) {
+    return items.map((item) => ({
+      ...item,
+      productSlug: null as string | null,
+      imageUrl: null as string | null,
+      sellerName: "Verified Reseller",
+    }));
+  }
+
+  const variants = await prisma.productVariant.findMany({
+    where: { id: { in: variantIds } },
+    select: {
+      id: true,
+      product: {
+        select: {
+          slug: true,
+          images: { take: 1, orderBy: { sortOrder: "asc" }, select: { url: true } },
+          resellerProfile: { select: { legalName: true } },
+        },
+      },
+    },
+  });
+
+  const variantMap = new Map(variants.map((v) => [v.id, v]));
+
+  return items.map((item) => {
+    const variant = variantMap.get(item.variantId);
+    return {
+      ...item,
+      productSlug: variant?.product?.slug ?? null,
+      imageUrl: variant?.product?.images?.[0]?.url ?? null,
+      sellerName: variant?.product?.resellerProfile?.legalName?.trim() || "Verified Reseller",
+    };
+  });
+}
+
 /**
  * Fetch signed-in customer's order history.
  */
@@ -321,6 +345,9 @@ export async function getMyOrders() {
     orderBy: { createdAt: "desc" },
   });
 
+  const enrichedAllItems = await enrichOrderItems(orders.flatMap((o) => o.items));
+  const itemById = new Map(enrichedAllItems.map((it) => [it.id, it]));
+
   return orders.map((o) => ({
     id: o.id,
     orderNumber: o.orderNumber,
@@ -330,8 +357,20 @@ export async function getMyOrders() {
     taxCents: o.taxCents,
     totalCents: o.totalCents,
     currency: o.currency,
+    paymentMethod: o.paymentMethod,
+    shippingAddress: o.shippingAddress as {
+      customerName?: string;
+      email?: string;
+      line1?: string;
+      line2?: string;
+      city?: string;
+      state?: string;
+      postalCode?: string;
+      country?: string;
+      phone?: string;
+    } | null,
     createdAt: o.createdAt,
-    items: o.items,
+    items: o.items.map((it) => itemById.get(it.id)!),
     statusLog: o.statusLog,
   }));
 }
@@ -483,10 +522,13 @@ export async function getOrderById(orderIdOrNumber: string) {
   const session = await requireSession();
   const userId = session.user.id;
   const isPrivileged = ["ADMIN", "SUPER_ADMIN", "SUPPORT"].includes(session.user.role);
+  const isObjectId = /^[0-9a-fA-F]{24}$/.test(orderIdOrNumber);
 
   const order = await prisma.order.findFirst({
     where: {
-      OR: [{ id: orderIdOrNumber }, { orderNumber: orderIdOrNumber }],
+      ...(isObjectId
+        ? { OR: [{ id: orderIdOrNumber }, { orderNumber: orderIdOrNumber }] }
+        : { orderNumber: orderIdOrNumber }),
       ...(isPrivileged ? {} : { userId }),
     },
     include: {
@@ -495,7 +537,13 @@ export async function getOrderById(orderIdOrNumber: string) {
     },
   });
 
-  return order;
+  if (!order) return null;
+
+  const enrichedItems = await enrichOrderItems(order.items);
+  return {
+    ...order,
+    items: enrichedItems,
+  };
 }
 
 /**

@@ -6,10 +6,12 @@ import { addToCart } from "@/server/cart";
 import { useSession } from "@/lib/supabase/hooks";
 import { useRouter } from "next/navigation";
 import { StorefrontImage } from "@/components/ui/storefront-image";
+import { notifyCartUpdated } from "@/lib/cart-events";
 
 export type ProductCardProps = {
   id: string;
   slug: string;
+  defaultVariantId?: string;
   title: string;
   brand?: string | null;
   imageUrl: string;
@@ -26,6 +28,7 @@ export type ProductCardProps = {
 
 export function ProductCard({
   slug,
+  defaultVariantId,
   title,
   brand,
   imageUrl,
@@ -63,14 +66,14 @@ export function ProductCard({
 
     setAdding(true);
     try {
-      const res = await addToCart(slug, 1);
+      const res = await addToCart(defaultVariantId || slug, 1);
       if (!res.ok) {
         alert("Failed to add to cart: " + res.error);
         return;
       }
       setAddedSuccess(true);
       setTimeout(() => setAddedSuccess(false), 2200);
-      router.refresh();
+      notifyCartUpdated(res.cartCount);
     } catch (err: any) {
       alert("Error adding to cart: " + err.message);
     } finally {

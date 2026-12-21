@@ -16,6 +16,28 @@ interface GetRelatedProductsParams {
  * - Same brand: +5 points
  * - Price proximity (within 35% of current price): +3 points
  */
+const RELATED_PRODUCT_SELECT = {
+  id: true,
+  slug: true,
+  title: true,
+  brand: true,
+  categoryId: true,
+  createdAt: true,
+  images: { take: 2, orderBy: { sortOrder: "asc" as const }, select: { url: true } },
+  variants: {
+    take: 1,
+    select: {
+      id: true,
+      priceCents: true,
+      compareAtCents: true,
+      inventory: { select: { available: true } },
+    },
+  },
+  resellerProfile: {
+    select: { legalName: true },
+  },
+};
+
 export async function getRelatedProducts({
   productId,
   categoryId,
@@ -34,15 +56,7 @@ export async function getRelatedProducts({
           ...(brand ? [{ brand }] : []),
         ],
       },
-      include: {
-        images: { orderBy: { sortOrder: "asc" } },
-        variants: {
-          include: { inventory: true },
-        },
-        resellerProfile: {
-          select: { legalName: true },
-        },
-      },
+      select: RELATED_PRODUCT_SELECT,
       take: 24, // broad candidate pool to score and rank
     });
 
@@ -54,15 +68,7 @@ export async function getRelatedProducts({
           id: { notIn: [productId, ...candidates.map((c) => c.id)] },
           status: "APPROVED",
         },
-        include: {
-          images: { orderBy: { sortOrder: "asc" } },
-          variants: {
-            include: { inventory: true },
-          },
-          resellerProfile: {
-            select: { legalName: true },
-          },
-        },
+        select: RELATED_PRODUCT_SELECT,
         take: 8,
       });
     }
@@ -118,6 +124,7 @@ export async function getRelatedProducts({
       return {
         id: p.id,
         slug: p.slug,
+        defaultVariantId: mainVariant?.id,
         title: p.title,
         brand: p.brand,
         imageUrl:

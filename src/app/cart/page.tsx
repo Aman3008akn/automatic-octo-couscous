@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSession } from "@/lib/supabase/hooks";
 import { getCart, updateCartItemQuantity, removeFromCart, saveForLater } from "@/server/cart";
+import { notifyCartUpdated } from "@/lib/cart-events";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 
@@ -56,6 +57,7 @@ export default function CartPage() {
       if (!res.ok) {
         setActionError(res.error);
       } else {
+        notifyCartUpdated(res.cartCount);
         await loadCartSilently();
       }
     } catch (err: any) {
@@ -74,6 +76,7 @@ export default function CartPage() {
       if (!res.ok) {
         setActionError(res.error);
       } else {
+        notifyCartUpdated(res.cartCount);
         setActionSuccess("Item removed from cart.");
         setTimeout(() => setActionSuccess(null), 3000);
         await loadCartSilently();
@@ -94,6 +97,7 @@ export default function CartPage() {
       if (!res.ok) {
         setActionError(res.error);
       } else {
+        notifyCartUpdated(res.cartCount);
         setActionSuccess("Item moved to your wishlist!");
         setTimeout(() => setActionSuccess(null), 4000);
         await loadCartSilently();

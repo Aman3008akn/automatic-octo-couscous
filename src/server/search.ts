@@ -1,5 +1,6 @@
 "use server";
 
+import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 
 export type SearchParams = {
@@ -10,6 +11,7 @@ export type SearchParams = {
   sortBy?: "relevance" | "price_asc" | "price_desc" | "newest";
   take?: number;
   skip?: number;
+  includeCount?: boolean;
 };
 
 /**
@@ -18,7 +20,16 @@ export type SearchParams = {
  */
 export async function searchCatalog(params: SearchParams = {}) {
   try {
-    const { q, categorySlug, minPriceCents, maxPriceCents, sortBy = "newest", take = 24, skip = 0 } = params;
+    const {
+      q,
+      categorySlug,
+      minPriceCents,
+      maxPriceCents,
+      sortBy = "newest",
+      take = 24,
+      skip = 0,
+      includeCount = true,
+    } = params;
 
     const andConditions: any[] = [
       { status: "APPROVED" },
@@ -64,29 +75,45 @@ export async function searchCatalog(params: SearchParams = {}) {
     };
 
     const isPriceSort = sortBy === "price_asc" || sortBy === "price_desc";
+    const queryTake = isPriceSort ? Math.min(Math.max(take * 4, 24), 60) : take;
 
     const [products, totalCount] = await Promise.all([
       prisma.product.findMany({
         where: whereClause,
-        include: {
-          category: true,
-          images: { orderBy: { sortOrder: "asc" } },
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          description: true,
+          brand: true,
+          condition: true,
+          category: { select: { name: true, slug: true } },
+          images: {
+            take: 2,
+            orderBy: { sortOrder: "asc" },
+            select: { url: true },
+          },
           variants: {
-            include: { inventory: true },
             take: 1,
+            select: {
+              id: true,
+              priceCents: true,
+              compareAtCents: true,
+              inventory: { select: { available: true } },
+            },
           },
           resellerProfile: {
             select: {
               legalName: true,
-              user: { select: { name: true, role: true } },
+              user: { select: { name: true } },
             },
           },
         },
         orderBy: { createdAt: "desc" },
-        take: isPriceSort ? Math.max(take * 3, 100) : take,
+        take: queryTake,
         skip: isPriceSort ? 0 : skip,
       }),
-      prisma.product.count({ where: whereClause }),
+      includeCount ? prisma.product.count({ where: whereClause }) : Promise.resolve(0),
     ]);
 
     let items = products.map((p) => {
@@ -104,6 +131,7 @@ export async function searchCatalog(params: SearchParams = {}) {
       return {
         id: p.id,
         slug: p.slug,
+        defaultVariantId: variant?.id,
         title: p.title,
         description: p.description,
         brand: p.brand,
@@ -184,11 +212,8 @@ export async function getSearchSuggestions(query: string) {
   }
 }
 
-/**
- * Get active marketplace categories with fallback error handling.
- */
-export async function getStorefrontCategories() {
-  try {
+const getCachedStorefrontCategories = unstable_cache(
+  async () => {
     const categories = await prisma.category.findMany({
       include: {
         _count: {
@@ -214,6 +239,17 @@ export async function getStorefrontCategories() {
       slug: c.slug,
       productCount: c._count.products,
     }));
+  },
+  ["storefront-categories"],
+  { revalidate: 60, tags: ["catalog"] }
+);
+
+/**
+ * Get active marketplace categories with fallback error handling.
+ */
+export async function getStorefrontCategories() {
+  try {
+    return await getCachedStorefrontCategories();
   } catch (error) {
     console.error("Database connection error in getStorefrontCategories:", error);
     return [];

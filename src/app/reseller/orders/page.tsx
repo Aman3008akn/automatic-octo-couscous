@@ -37,6 +37,13 @@ export default function ResellerFulfillmentOrdersPage() {
     loadQueue();
   }
 
+  async function handleMarkDelivered(orderId: string) {
+    setUpdatingId(orderId);
+    await updateFulfillmentStatus(orderId, "DELIVERED");
+    setUpdatingId(null);
+    loadQueue();
+  }
+
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="mb-6">
@@ -107,9 +114,23 @@ export default function ResellerFulfillmentOrdersPage() {
                           Mark Shipped
                         </Button>
                       </div>
+                    ) : item.status === "SHIPPED" ? (
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-mono font-semibold text-navy-600 bg-navy-50 px-3 py-1 rounded-full">
+                          ✓ Shipped
+                        </span>
+                        <Button
+                          variant="primary"
+                          loading={updatingId === item.orderId}
+                          onClick={() => handleMarkDelivered(item.orderId)}
+                          className="text-xs bg-success text-white font-semibold hover:opacity-90"
+                        >
+                          Mark Delivered
+                        </Button>
+                      </div>
                     ) : (
                       <span className="text-xs font-mono font-semibold text-success bg-success/15 px-3 py-1 rounded-full">
-                        ✓ Shipped Tracked
+                        ✓ Delivered
                       </span>
                     )}
                   </div>

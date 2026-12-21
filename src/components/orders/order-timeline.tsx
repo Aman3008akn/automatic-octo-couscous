@@ -1,17 +1,34 @@
-type TimelineProps = {
-  status: string;
+import {
+  Check,
+  Home,
+  PackageCheck,
+  Receipt,
+  RotateCcw,
+  Truck,
+  XCircle,
+} from "lucide-react";
+import { formatOrderDate } from "./order-utils";
+
+type StatusLogEntry = {
+  id: string;
+  toStatus: string;
+  createdAt: string | Date;
 };
 
-export function OrderTimeline({ status }: TimelineProps) {
-  // Map Prisma statuses to our 4-step linear timeline
+type TimelineProps = {
+  status: string;
+  createdAt?: string | Date;
+  statusLog?: StatusLogEntry[];
+};
+
+export function OrderTimeline({ status, createdAt, statusLog = [] }: TimelineProps) {
   const STEPS = [
-    { label: "Placed", icon: "🧾" },
-    { label: "Processing", icon: "⚙️" },
-    { label: "Shipped", icon: "🚚" },
-    { label: "Delivered", icon: "🏡" },
+    { key: "PLACED", label: "Order Placed", description: "Order verified", Icon: Receipt },
+    { key: "FULFILLING", label: "Preparing", description: "Packing items", Icon: PackageCheck },
+    { key: "SHIPPED", label: "Shipped", description: "In transit", Icon: Truck },
+    { key: "DELIVERED", label: "Delivered", description: "At doorstep", Icon: Home },
   ];
 
-  // Determine current step index based on status
   let currentStep = 0;
   let isCancelled = false;
 
@@ -37,49 +54,142 @@ export function OrderTimeline({ status }: TimelineProps) {
       currentStep = 0;
   }
 
+  const logTimestamp = (targetStatuses: string[]) => {
+    const entry = statusLog.find((log) => targetStatuses.includes(log.toStatus));
+    return entry ? formatOrderDate(entry.createdAt, true) : null;
+  };
+
   if (isCancelled) {
+    const isRefunded = status === "REFUNDED";
+    const cancelledAt = logTimestamp([status]);
     return (
-      <div className="bg-danger/10 border border-danger/30 rounded-xl p-5 mb-6 text-danger text-center">
-        <h3 className="font-bold text-lg mb-1">Order {status === "REFUNDED" ? "Refunded" : "Cancelled"}</h3>
-        <p className="text-sm">This order has been cancelled and will not be delivered.</p>
+      <div className="rounded-2xl border border-danger/25 bg-white p-6 shadow-sm">
+        <div className="flex items-start gap-4">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-danger/10 text-danger">
+            {isRefunded ? <RotateCcw className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-lg font-bold text-ink">
+                {isRefunded ? "Order Refunded" : "Order Cancelled"}
+              </h3>
+              {cancelledAt && (
+                <span className="font-mono text-xs text-navy-400">{cancelledAt}</span>
+              )}
+            </div>
+            <p className="mt-1 text-sm text-navy-600">
+              {isRefunded
+                ? "Your refund has been processed back to your original payment method."
+                : "This order was cancelled and will not be shipped. Any online payment is automatically refunded within 3–5 business days."}
+            </p>
+          </div>
+        </div>
       </div>
     );
   }
 
-  return (
-    <div className="bg-white rounded-2xl shadow-sm border border-line p-5 sm:p-8 mb-6">
-      <h3 className="font-bold text-navy-900 mb-6 text-lg">Order Tracking</h3>
-      
-      <div className="relative flex justify-between items-center w-full mt-2">
-        {/* Background Line */}
-        <div className="absolute left-[10%] right-[10%] top-1/2 -translate-y-1/2 h-1 bg-gray-200 z-0 rounded-full" />
-        
-        {/* Active Progress Line */}
-        <div 
-          className="absolute left-[10%] top-1/2 -translate-y-1/2 h-1 bg-success z-0 rounded-full transition-all duration-700 ease-in-out" 
-          style={{ width: `${(currentStep / (STEPS.length - 1)) * 80}%` }}
-        />
+  const stepDates = [
+    logTimestamp(["PAID", "PENDING_PAYMENT"]) || formatOrderDate(createdAt, true),
+    logTimestamp(["FULFILLING"]),
+    logTimestamp(["SHIPPED"]),
+    logTimestamp(["DELIVERED"]),
+  ];
 
+  const progressPct = (currentStep / (STEPS.length - 1)) * 100;
+
+  return (
+    <div className="rounded-2xl border border-line bg-white p-5 sm:p-7 shadow-sm">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span className="text-[11px] font-mono font-semibold uppercase tracking-widest text-amber-600">
+            Fulfillment Progress
+          </span>
+          <h3 className="font-display text-lg font-bold text-ink">Order Tracking</h3>
+        </div>
+        <span className="rounded-full bg-navy-50 px-3 py-1 text-xs font-semibold text-navy-600 border border-line">
+          Step {currentStep + 1} of {STEPS.length}
+        </span>
+      </div>
+
+      {/* Desktop horizontal stepper */}
+      <div className="hidden sm:block">
+        <div className="relative mx-8 mb-3">
+          <div className="absolute left-0 right-0 top-5 h-1 rounded-full bg-navy-50" />
+          <div
+            className="absolute left-0 top-5 h-1 rounded-full bg-success transition-all duration-500"
+            style={{ width: `${progressPct}%` }}
+          />
+          <div className="relative z-10 grid grid-cols-4">
+            {STEPS.map((step, idx) => {
+              const Icon = step.Icon;
+              const isCompleted = idx < currentStep;
+              const isCurrent = idx === currentStep;
+              const isReached = idx <= currentStep;
+              const dateLabel = stepDates[idx];
+
+              return (
+                <div key={step.key} className="flex flex-col items-center text-center">
+                  <div
+                    className={`flex h-10 w-10 items-center justify-center rounded-full border-2 transition-all ${
+                      isCompleted
+                        ? "border-success bg-success text-white shadow-sm"
+                        : isCurrent
+                        ? "border-navy-900 bg-navy-900 text-amber-400 ring-4 ring-amber-400/20"
+                        : "border-line bg-white text-navy-300"
+                    }`}
+                  >
+                    {isCompleted ? <Check className="h-4 w-4 stroke-[2.5]" /> : <Icon className="h-4 w-4" />}
+                  </div>
+                  <p
+                    className={`mt-2.5 text-xs font-bold ${
+                      isReached ? "text-ink" : "text-navy-300"
+                    }`}
+                  >
+                    {step.label}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-navy-400">
+                    {dateLabel || step.description}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile vertical stepper */}
+      <div className="space-y-4 sm:hidden">
         {STEPS.map((step, idx) => {
-          const isCompleted = idx <= currentStep;
+          const Icon = step.Icon;
+          const isCompleted = idx < currentStep;
           const isCurrent = idx === currentStep;
+          const isReached = idx <= currentStep;
+          const dateLabel = stepDates[idx];
 
           return (
-            <div key={step.label} className="relative z-10 flex flex-col items-center gap-2">
-              <div 
-                className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center text-lg sm:text-xl border-2 transition-all duration-500 ${
-                  isCompleted 
-                    ? "bg-success text-white border-success shadow-[0_0_15px_rgba(34,197,94,0.4)] scale-110" 
-                    : "bg-white text-gray-400 border-gray-300"
-                }`}
-              >
-                {step.icon}
+            <div key={step.key} className="flex items-start gap-3">
+              <div className="flex flex-col items-center">
+                <div
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 ${
+                    isCompleted
+                      ? "border-success bg-success text-white"
+                      : isCurrent
+                      ? "border-navy-900 bg-navy-900 text-amber-400"
+                      : "border-line bg-white text-navy-300"
+                  }`}
+                >
+                  {isCompleted ? <Check className="h-4 w-4 stroke-[2.5]" /> : <Icon className="h-4 w-4" />}
+                </div>
+                {idx < STEPS.length - 1 && (
+                  <div className={`mt-1 h-5 w-0.5 ${isCompleted ? "bg-success" : "bg-line"}`} />
+                )}
               </div>
-              <p className={`text-[10px] sm:text-xs font-bold uppercase tracking-wider text-center mt-1 transition-colors ${
-                isCompleted ? "text-navy-900" : "text-gray-400"
-              } ${isCurrent ? "text-success" : ""}`}>
-                {step.label}
-              </p>
+              <div className="pt-1">
+                <p className={`text-xs font-bold ${isReached ? "text-ink" : "text-navy-300"}`}>
+                  {step.label}
+                </p>
+                <p className="text-[11px] text-navy-400">{dateLabel || step.description}</p>
+              </div>
             </div>
           );
         })}

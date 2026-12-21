@@ -67,6 +67,25 @@ export function isDeliverableEmail(email?: string | null): boolean {
   return !NON_DELIVERABLE_DOMAIN_RE.test(domain);
 }
 
+/** Resolve recipient email and display name from an order's shipping snapshot or account user. */
+export function resolveOrderNotificationRecipient(order: {
+  shippingAddress: unknown;
+  user?: { name?: string | null; email?: string | null } | null;
+}) {
+  const addressSnapshot = order.shippingAddress as { email?: string; customerName?: string } | null;
+  const recipientEmail =
+    (addressSnapshot?.email && isDeliverableEmail(addressSnapshot.email) ? addressSnapshot.email : null) ||
+    order.user?.email ||
+    undefined;
+  const customerName =
+    addressSnapshot?.customerName ||
+    order.user?.name ||
+    recipientEmail?.split("@")[0] ||
+    "Customer";
+
+  return { recipientEmail, customerName };
+}
+
 // Helper to get or create nodemailer transporter
 function getTransporter() {
   const host = process.env.SMTP_HOST;
@@ -315,12 +334,88 @@ export async function sendOrderCancellationEmail(params: SendOrderCancellationPa
 }
 
 /**
- * 3. Send Order Status Update Email (Fulfilling, Shipped, Delivered)
+ * 3. Send Order Status Update Email (Paid, Fulfilling, Shipped, Delivered, Refunded)
  */
+const ORDER_STATUS_EMAIL_CONFIG: Record<
+  string,
+  {
+    subjectPrefix: string;
+    banner: string;
+    accentColor: string;
+    heading: string;
+    description: string;
+    badgeBg: string;
+    badgeBorder: string;
+    badgeColor: string;
+  }
+> = {
+  DELIVERED: {
+    subjectPrefix: "Order Delivered",
+    banner: "Order Delivered",
+    accentColor: "#10B981",
+    heading: "Your order has been delivered!",
+    description: "has been delivered. We hope you love your purchase from Cartygo!",
+    badgeBg: "#ECFDF5",
+    badgeBorder: "#A7F3D0",
+    badgeColor: "#065F46",
+  },
+  SHIPPED: {
+    subjectPrefix: "Order Shipped",
+    banner: "Order Shipped",
+    accentColor: "#E8A33D",
+    heading: "Your order is on the way!",
+    description: "has been shipped and is on its way to your delivery address.",
+    badgeBg: "#EFF6FF",
+    badgeBorder: "#BFDBFE",
+    badgeColor: "#1D4ED8",
+  },
+  FULFILLING: {
+    subjectPrefix: "Order Being Prepared",
+    banner: "Preparing Your Order",
+    accentColor: "#E8A33D",
+    heading: "Your order is being packed!",
+    description: "is currently being prepared by the verified seller for dispatch.",
+    badgeBg: "#EEF2FF",
+    badgeBorder: "#C7D2FE",
+    badgeColor: "#3730A3",
+  },
+  PAID: {
+    subjectPrefix: "Payment Confirmed",
+    banner: "Payment Verified",
+    accentColor: "#10B981",
+    heading: "Payment received for your order!",
+    description: "payment has been confirmed and your order is queued for packing.",
+    badgeBg: "#ECFDF5",
+    badgeBorder: "#A7F3D0",
+    badgeColor: "#065F46",
+  },
+  REFUNDED: {
+    subjectPrefix: "Order Refunded",
+    banner: "Refund Processed",
+    accentColor: "#64748B",
+    heading: "Your refund has been processed",
+    description: "has been refunded back to your original payment method.",
+    badgeBg: "#F1F5F9",
+    badgeBorder: "#CBD5E1",
+    badgeColor: "#334155",
+  },
+};
+
 export async function sendOrderStatusUpdateEmail(params: SendOrderStatusUpdateParams) {
   const { toEmail, customerName, orderNumber, status, trackingNumber, carrier } = params;
 
-  const subject = `Order #${orderNumber} Update: Now ${status} — Cartygo`;
+  const cfg = ORDER_STATUS_EMAIL_CONFIG[status] ?? {
+    subjectPrefix: `Order Update (${status})`,
+    banner: "Order Status Update",
+    accentColor: "#E8A33D",
+    heading: "Your order status has been updated",
+    description: `has been updated to ${status}.`,
+    badgeBg: "#EEF2FF",
+    badgeBorder: "#C7D2FE",
+    badgeColor: "#3730A3",
+  };
+
+  const subject = `${cfg.subjectPrefix}: #${orderNumber} — Cartygo`;
 
   const html = `
     <!DOCTYPE html>
@@ -332,20 +427,20 @@ export async function sendOrderStatusUpdateEmail(params: SendOrderStatusUpdatePa
       <body style="margin: 0; padding: 0; background-color: #F8FAFC; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
         <div style="max-width: 600px; margin: 24px auto; background: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #E2E8F0; box-shadow: 0 4px 20px rgba(0,0,0,0.05);">
           
-          <div style="background: #0B101D; padding: 28px 32px; text-align: center; border-bottom: 3px solid #E8A33D;">
+          <div style="background: #0B101D; padding: 28px 32px; text-align: center; border-bottom: 3px solid ${cfg.accentColor};">
             <div style="font-size: 26px; font-weight: 900; letter-spacing: 1px; color: #ffffff;">CARTYGO</div>
-            <div style="color: #E8A33D; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; margin-top: 4px; font-weight: 700;">Order Status Update</div>
+            <div style="color: ${cfg.accentColor}; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; margin-top: 4px; font-weight: 700;">${cfg.banner}</div>
           </div>
 
           <div style="padding: 32px;">
-            <h2 style="margin: 0 0 10px 0; font-size: 18px; font-weight: 800; color: #0F172A;">
-              Your order is on the move!
+            <h2 style="margin: 0 0 10px 0; font-size: 20px; font-weight: 800; color: #0F172A;">
+              ${cfg.heading}
             </h2>
-            <p style="margin: 0 0 20px 0; font-size: 14px; color: #475569;">
-              Hi ${customerName}, your order <strong>#${orderNumber}</strong> has been updated to:
+            <p style="margin: 0 0 20px 0; font-size: 14px; color: #475569; line-height: 1.6;">
+              Hi ${customerName}, your order <strong>#${orderNumber}</strong> ${cfg.description}
             </p>
 
-            <div style="display: inline-block; padding: 8px 16px; border-radius: 20px; background: #EEF2FF; border: 1px solid #C7D2FE; color: #3730A3; font-weight: 800; font-size: 14px; margin-bottom: 24px;">
+            <div style="display: inline-block; padding: 8px 16px; border-radius: 20px; background: ${cfg.badgeBg}; border: 1px solid ${cfg.badgeBorder}; color: ${cfg.badgeColor}; font-weight: 800; font-size: 13px; margin-bottom: 24px;">
               ${status}
             </div>
 
@@ -359,7 +454,7 @@ export async function sendOrderStatusUpdateEmail(params: SendOrderStatusUpdatePa
             }
 
             <div style="text-align: center; margin-top: 24px;">
-              <a href="${getAppUrl()}/orders" style="display: inline-block; background: #0B101D; color: #E8A33D; text-decoration: none; padding: 12px 26px; border-radius: 8px; font-weight: 800; font-size: 13px;">
+              <a href="${getAppUrl()}/orders/${orderNumber}" style="display: inline-block; background: #0B101D; color: #E8A33D; text-decoration: none; padding: 12px 26px; border-radius: 8px; font-weight: 800; font-size: 13px;">
                 VIEW ORDER DETAILS
               </a>
             </div>

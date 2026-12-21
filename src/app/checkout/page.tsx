@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/supabase/hooks";
 import { createOrderFromCart } from "@/server/orders";
 import { getCart } from "@/server/cart";
+import { notifyCartUpdated } from "@/lib/cart-events";
+import { resolveCityAndStateFromPostOffices } from "@/lib/pincode";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 
@@ -19,6 +21,8 @@ export default function CheckoutPage() {
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [line1, setLine1] = useState("");
+  const [area, setArea] = useState("");
+  const [availableAreas, setAvailableAreas] = useState<string[]>([]);
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
   const [postalCode, setPostalCode] = useState("");
@@ -28,7 +32,9 @@ export default function CheckoutPage() {
 
   const [loading, setLoading] = useState(false);
   const [loadingPincode, setLoadingPincode] = useState(false);
+  const [pincodeHint, setPincodeHint] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const pincodeAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     getCart()
@@ -64,23 +70,57 @@ export default function CheckoutPage() {
   async function handlePincodeChange(e: React.ChangeEvent<HTMLInputElement>) {
     const val = e.target.value.replace(/\D/g, "").slice(0, 6);
     setPostalCode(val);
+    setPincodeHint(null);
 
-    if (val.length === 6) {
-      setLoadingPincode(true);
-      try {
-        const res = await fetch(`https://api.postalpincode.in/pincode/${val}`);
-        const data = await res.json();
-        if (data && data[0] && data[0].Status === "Success") {
-          const postOffice = data[0].PostOffice[0];
-          setCity(postOffice.District);
-          setState(postOffice.State);
-        } else {
-          setCity("");
-          setState("");
-        }
-      } catch (err) {
+    if (pincodeAbortRef.current) {
+      pincodeAbortRef.current.abort();
+      pincodeAbortRef.current = null;
+    }
+
+    if (val.length < 6) {
+      setLoadingPincode(false);
+      setAvailableAreas([]);
+      setArea("");
+      return;
+    }
+
+    const controller = new AbortController();
+    pincodeAbortRef.current = controller;
+    setLoadingPincode(true);
+
+    try {
+      const res = await fetch(`https://api.postalpincode.in/pincode/${val}`, {
+        signal: controller.signal,
+      });
+      const data = await res.json();
+      if (controller.signal.aborted) return;
+
+      const postOffices = data?.[0]?.Status === "Success" ? data[0].PostOffice : null;
+      if (Array.isArray(postOffices) && postOffices.length > 0) {
+        const resolved = resolveCityAndStateFromPostOffices(postOffices);
+        if (resolved.city) setCity(resolved.city);
+        if (resolved.state) setState(resolved.state);
+        setAvailableAreas(resolved.areas);
+        setArea(resolved.area);
+        setPincodeHint(
+          resolved.city && resolved.state
+            ? `Detected: ${[resolved.area, resolved.city, resolved.state].filter(Boolean).join(", ")}`
+            : null
+        );
+      } else {
+        setAvailableAreas([]);
+        setArea("");
+        setPincodeHint("Pincode not found — please enter City & State manually.");
+      }
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
         console.error("Failed to fetch pincode details", err);
-      } finally {
+        setAvailableAreas([]);
+        setArea("");
+        setPincodeHint("Could not auto-detect pincode — please enter City & State manually.");
+      }
+    } finally {
+      if (pincodeAbortRef.current === controller) {
         setLoadingPincode(false);
       }
     }
@@ -96,7 +136,7 @@ export default function CheckoutPage() {
       customerName: customerName || undefined,
       email: email.trim(),
       line1,
-      line2: "",
+      line2: area.trim(),
       city,
       state,
       postalCode,
@@ -110,6 +150,7 @@ export default function CheckoutPage() {
     if (!res.ok) {
       setError(res.error);
     } else {
+      notifyCartUpdated(0);
       router.push(`/orders?placed=${res.orderNumber}`);
     }
   }
@@ -222,6 +263,11 @@ export default function CheckoutPage() {
                       onChange={handlePincodeChange}
                       className="w-full rounded-lg border border-line bg-gray-50/50 px-4 py-3 text-sm text-ink outline-none focus:border-navy-400 focus:bg-white transition-colors tracking-widest font-mono"
                     />
+                    {pincodeHint && (
+                      <p className={`mt-1 text-[11px] font-medium ${pincodeHint.startsWith("Detected:") ? "text-success" : "text-amber-700"}`}>
+                        {pincodeHint}
+                      </p>
+                    )}
                   </div>
 
                   <div>
@@ -236,8 +282,27 @@ export default function CheckoutPage() {
                     />
                   </div>
 
+                  {availableAreas.length > 0 && (
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-bold uppercase tracking-wider text-navy-600 mb-1.5">
+                        Area / Locality (Detected from Pincode)
+                      </label>
+                      <select
+                        value={area}
+                        onChange={(e) => setArea(e.target.value)}
+                        className="w-full rounded-lg border border-line bg-gray-50/50 px-4 py-3 text-sm text-ink outline-none focus:border-navy-400 focus:bg-white transition-colors"
+                      >
+                        {availableAreas.map((loc) => (
+                          <option key={loc} value={loc}>
+                            {loc}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-navy-600 mb-1.5">City *</label>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-navy-600 mb-1.5">City / District *</label>
                     <input
                       type="text"
                       required

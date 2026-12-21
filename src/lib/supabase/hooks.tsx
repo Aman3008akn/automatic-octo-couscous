@@ -102,6 +102,11 @@ export function SupabaseSessionProvider({ children }: { children: React.ReactNod
     loadUser();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, newSession) => {
+      // Initial mount is already handled by loadUser() above; skip duplicate INITIAL_SESSION lookup.
+      if (event === "INITIAL_SESSION") {
+        return;
+      }
+
       if (newSession?.user) {
         let role: string | undefined;
         try {

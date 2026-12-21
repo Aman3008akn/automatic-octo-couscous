@@ -1,7 +1,35 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+const PROTECTED_PREFIXES = ["/admin", "/reseller/dashboard", "/account"];
+
 export async function middleware(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  const requiresAuth = PROTECTED_PREFIXES.some((prefix) => path.startsWith(prefix));
+
+  // Fast path: public storefront, product, search, cart, and API routes
+  // don't need a blocking HTTPS roundtrip to Supabase Auth on every request.
+  if (!requiresAuth) {
+    return NextResponse.next();
+  }
+
+  const hasNextAuthSession = Boolean(
+    request.cookies.get("next-auth.session-token")?.value ||
+      request.cookies.get("__Secure-next-auth.session-token")?.value
+  );
+
+  if (hasNextAuthSession) {
+    return NextResponse.next();
+  }
+
+  const hasSupabaseCookie = request.cookies
+    .getAll()
+    .some((c) => c.name.startsWith("sb-") && Boolean(c.value));
+
+  if (!hasSupabaseCookie) {
+    return NextResponse.redirect(new URL("/login", request.url));
+  }
+
   let response = NextResponse.next({
     request: {
       headers: request.headers,
@@ -54,35 +82,20 @@ export async function middleware(request: NextRequest) {
     }
   );
 
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-  const hasNextAuthSession = Boolean(
-    request.cookies.get("next-auth.session-token")?.value ||
-    request.cookies.get("__Secure-next-auth.session-token")?.value
-  );
-
-  const isAuthenticated = Boolean(user || hasNextAuthSession);
-  const path = request.nextUrl.pathname;
-
-  // Basic authentication check
-  if (!isAuthenticated && (path.startsWith("/admin") || path.startsWith("/reseller/dashboard") || path.startsWith("/account"))) {
+  if (!user) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  // NOTE: Role-based authorization is now handled in layout.tsx and server actions
-  // because Prisma cannot connect to MongoDB on the Edge runtime to fetch the role.
-
+  // Role-based authorization is handled in layout.tsx and server actions.
   return response;
 }
 
 export const config = {
   matcher: [
-    /*
-     * Match all request paths except for the ones starting with:
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico (favicon file)
-     */
     "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

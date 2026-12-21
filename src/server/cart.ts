@@ -4,8 +4,47 @@ import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/authz";
 
 export type CartActionResult =
-  | { ok: true }
+  | { ok: true; cartCount?: number }
   | { ok: false; error: string };
+
+async function getCartItemCount(cartId: string): Promise<number> {
+  const agg = await prisma.cartItem.aggregate({
+    where: { cartId },
+    _sum: { quantity: true },
+  });
+  return agg._sum.quantity ?? 0;
+}
+
+/**
+ * Lightweight header summary (cart item count + reseller status) in a single server call.
+ */
+export async function getHeaderSummary() {
+  const session = await requireSession();
+  const userId = session.user.id;
+  const role = session.user.role;
+
+  const [cart, resellerProfile] = await Promise.all([
+    prisma.cart.findUnique({
+      where: { userId },
+      select: {
+        items: {
+          select: { quantity: true },
+        },
+      },
+    }),
+    role === "APPROVED_RESELLER"
+      ? Promise.resolve({ status: "APPROVED" })
+      : prisma.resellerProfile.findUnique({
+          where: { userId },
+          select: { status: true },
+        }),
+  ]);
+
+  const cartCount = cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+  const isResellerVerified = role === "APPROVED_RESELLER" || resellerProfile?.status === "APPROVED";
+
+  return { cartCount, isResellerVerified };
+}
 
 /**
  * Get current signed-in user's cart with items and total calculation.
@@ -115,15 +154,25 @@ export async function addToCart(variantIdOrSlug: string, quantity = 1): Promise<
   const session = await requireSession();
   const userId = (session.user as { id: string }).id;
 
-  let variant: any = null;
-  
+  let variant: {
+    id: string;
+    inventory: { available: number } | null;
+    product: { status: string; resellerProfile: { status: string } | null };
+  } | null = null;
+
   // Only query by ID if it's a valid 24-character hex string (MongoDB ObjectId)
   if (/^[0-9a-fA-F]{24}$/.test(variantIdOrSlug)) {
     variant = await prisma.productVariant.findUnique({
       where: { id: variantIdOrSlug },
-      include: {
-        inventory: true,
-        product: { include: { resellerProfile: true } },
+      select: {
+        id: true,
+        inventory: { select: { available: true } },
+        product: {
+          select: {
+            status: true,
+            resellerProfile: { select: { status: true } },
+          },
+        },
       },
     });
   }
@@ -131,13 +180,28 @@ export async function addToCart(variantIdOrSlug: string, quantity = 1): Promise<
   if (!variant) {
     const product = await prisma.product.findUnique({
       where: { slug: variantIdOrSlug },
-      include: {
-        resellerProfile: true,
-        variants: { include: { inventory: true }, take: 1 },
+      select: {
+        status: true,
+        resellerProfile: { select: { status: true } },
+        variants: {
+          take: 1,
+          select: {
+            id: true,
+            inventory: { select: { available: true } },
+          },
+        },
       },
     });
-    if (product && product.variants.length > 0) {
-      variant = { ...product.variants[0], product };
+    const firstVariant = product?.variants[0];
+    if (product && firstVariant) {
+      variant = {
+        id: firstVariant.id,
+        inventory: firstVariant.inventory,
+        product: {
+          status: product.status,
+          resellerProfile: product.resellerProfile,
+        },
+      };
     }
   }
 
@@ -160,13 +224,16 @@ export async function addToCart(variantIdOrSlug: string, quantity = 1): Promise<
       where: { userId },
       update: {},
       create: { userId },
-    });
-
-    const existingItem = await prisma.cartItem.findUnique({
-      where: {
-        cartId_variantId: { cartId: cart.id, variantId: variant.id },
+      select: {
+        id: true,
+        items: {
+          select: { id: true, variantId: true, quantity: true },
+        },
       },
     });
+
+    const existingItem = cart.items.find((it) => it.variantId === variant!.id);
+    const currentTotalCount = cart.items.reduce((sum, it) => sum + it.quantity, 0);
 
     if (existingItem) {
       const newQty = existingItem.quantity + quantity;
@@ -187,7 +254,7 @@ export async function addToCart(variantIdOrSlug: string, quantity = 1): Promise<
       });
     }
 
-    return { ok: true };
+    return { ok: true, cartCount: currentTotalCount + quantity };
   } catch (error) {
     return { ok: false, error: (error as Error).message };
   }
@@ -231,7 +298,8 @@ export async function updateCartItemQuantity(cartItemId: string, quantity: numbe
       data: { quantity },
     });
 
-    return { ok: true };
+    const cartCount = await getCartItemCount(item.cartId);
+    return { ok: true, cartCount };
   } catch (error: any) {
     console.error("Error updating cart quantity:", error);
     return { ok: false, error: error?.message || "Failed to update quantity." };
@@ -260,7 +328,8 @@ export async function removeFromCart(cartItemId: string): Promise<CartActionResu
       where: { id: cartItemId },
     });
 
-    return { ok: true };
+    const cartCount = await getCartItemCount(item.cartId);
+    return { ok: true, cartCount };
   } catch (error: any) {
     console.error("Error removing cart item:", error);
     return { ok: false, error: error?.message || "Failed to remove item." };
@@ -323,7 +392,8 @@ export async function saveForLater(cartItemId: string): Promise<CartActionResult
       });
     });
 
-    return { ok: true };
+    const cartCount = await getCartItemCount(item.cartId);
+    return { ok: true, cartCount };
   } catch (error: any) {
     console.error("Error saving for later:", error);
     return { ok: false, error: error?.message || "Failed to save item for later." };

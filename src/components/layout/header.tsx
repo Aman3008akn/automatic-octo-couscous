@@ -4,9 +4,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useSession, signOut } from "@/lib/supabase/hooks";
 import { useEffect, useState, useRef } from "react";
-import { getCart } from "@/server/cart";
+import { getHeaderSummary } from "@/server/cart";
 import { getSearchSuggestions } from "@/server/search";
-import { getMyResellerStatus } from "@/server/reseller-onboarding";
+import { CART_UPDATED_EVENT } from "@/lib/cart-events";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { CartygoLogoIcon } from "@/components/ui/cartygo-logo";
 import { ActiveUsersBanner } from "@/components/layout/active-users-banner";
@@ -50,33 +50,70 @@ export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (session) {
-      getCart()
-        .then((res) => setCartCount(res.items.reduce((sum, i) => sum + i.quantity, 0)))
-        .catch(() => setCartCount(0));
+  const sessionUserId = session?.user?.id;
 
-      getMyResellerStatus()
-        .then((res) => {
-          if (res?.hasProfile && res.status === "APPROVED") {
-            setIsResellerVerified(true);
-          }
-        })
-        .catch(() => {});
+  useEffect(() => {
+    if (!sessionUserId) {
+      setCartCount(0);
+      setIsResellerVerified(false);
+      return;
     }
-  }, [session, pathname]);
 
-  // Autocomplete fetch on query change
+    let cancelled = false;
+
+    const refreshHeaderSummary = () => {
+      getHeaderSummary()
+        .then((res) => {
+          if (cancelled) return;
+          setCartCount(res.cartCount);
+          setIsResellerVerified(res.isResellerVerified);
+        })
+        .catch(() => {
+          if (!cancelled) setCartCount(0);
+        });
+    };
+
+    refreshHeaderSummary();
+
+    const handleCartUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ cartCount?: number }>).detail;
+      if (typeof detail?.cartCount === "number") {
+        setCartCount(detail.cartCount);
+      } else {
+        refreshHeaderSummary();
+      }
+    };
+
+    window.addEventListener(CART_UPDATED_EVENT, handleCartUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(CART_UPDATED_EVENT, handleCartUpdated);
+    };
+  }, [sessionUserId]);
+
+  // Debounced autocomplete fetch on query change
   useEffect(() => {
-    if (searchQuery.trim().length >= 2) {
-      getSearchSuggestions(searchQuery).then((res) => {
-        setSuggestions(res);
-        setShowSuggestions(true);
-      });
-    } else {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
       setSuggestions([]);
       setShowSuggestions(false);
+      return;
     }
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      getSearchSuggestions(trimmed).then((res) => {
+        if (!cancelled) {
+          setSuggestions(res);
+          setShowSuggestions(true);
+        }
+      });
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [searchQuery]);
 
   // Close dropdowns when clicking outside

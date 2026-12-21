@@ -4,6 +4,11 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/authz";
 import { revalidatePath } from "next/cache";
 import type { OrderStatus } from "@prisma/client";
+import {
+  resolveOrderNotificationRecipient,
+  sendOrderCancellationEmail,
+  sendOrderStatusUpdateEmail,
+} from "@/lib/email";
 
 export async function getAllOrdersAdmin() {
   await requireRole(["ADMIN", "SUPER_ADMIN"]);
@@ -37,10 +42,24 @@ export async function getAllOrdersAdmin() {
 
 export async function updateOrderStatusAdmin(orderId: string, newStatus: OrderStatus) {
   const session = await requireRole(["ADMIN", "SUPER_ADMIN"]);
-  
-  const order = await prisma.order.findUnique({ where: { id: orderId } });
+
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: {
+      user: {
+        select: {
+          name: true,
+          email: true,
+        },
+      },
+    },
+  });
   if (!order) {
     return { ok: false, error: "Order not found" };
+  }
+
+  if (order.status === newStatus) {
+    return { ok: true, emailSent: false };
   }
 
   try {
@@ -70,8 +89,45 @@ export async function updateOrderStatusAdmin(orderId: string, newStatus: OrderSt
       });
     });
 
+    // Spontaneously dispatch notification email when status changes (especially DELIVERED, SHIPPED, CANCELLED)
+    const { recipientEmail, customerName } = resolveOrderNotificationRecipient(order);
+    let emailSent = false;
+    let emailWarning: string | undefined;
+
+    if (recipientEmail) {
+      try {
+        const emailRes =
+          newStatus === "CANCELLED"
+            ? await sendOrderCancellationEmail({
+                toEmail: recipientEmail,
+                customerName,
+                orderNumber: order.orderNumber,
+                paymentMethod: order.paymentMethod || "COD",
+                totalCents: order.totalCents,
+              })
+            : await sendOrderStatusUpdateEmail({
+                toEmail: recipientEmail,
+                customerName,
+                orderNumber: order.orderNumber,
+                status: newStatus,
+              });
+
+        emailSent = emailRes.ok;
+        if (!emailRes.ok) {
+          emailWarning = emailRes.error;
+        }
+      } catch (err) {
+        console.error(`[Admin Order Status Email] Failed for ${order.orderNumber}:`, err);
+        emailWarning = err instanceof Error ? err.message : "Failed to send status email.";
+      }
+    } else {
+      emailWarning = "No recipient email found on this order.";
+    }
+
     revalidatePath("/admin/orders");
-    return { ok: true };
+    revalidatePath("/orders");
+    revalidatePath(`/orders/${order.orderNumber}`);
+    return { ok: true, emailSent, emailWarning };
   } catch (error) {
     return { ok: false, error: (error as Error).message };
   }

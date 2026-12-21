@@ -9,16 +9,16 @@ import { WelcomeOffer } from "@/components/storefront/welcome-offer";
 import { AppDownloadBanner } from "@/components/storefront/app-download-banner";
 import { getBanners } from "@/server/banners";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export default async function HomePage() {
-  // Fetch products for storefront sections
-  const [{ items: popularProducts }, { items: dealProducts }, { items: dropProducts }, heroBanners] = await Promise.all([
-    searchCatalog({ take: 24, sortBy: "newest" }),
-    searchCatalog({ take: 4, sortBy: "price_asc" }),
-    searchCatalog({ take: 8, sortBy: "newest" }),
+  // Fetch products for storefront sections (reuse popularProducts slice for Cartygo Drop)
+  const [{ items: popularProducts }, { items: dealProducts }, heroBanners] = await Promise.all([
+    searchCatalog({ take: 24, sortBy: "newest", includeCount: false }),
+    searchCatalog({ take: 4, sortBy: "price_asc", includeCount: false }),
     getBanners("HERO_CAROUSEL"),
   ]);
+  const dropProducts = popularProducts.slice(0, 8);
 
   return (
     <div className="min-h-screen bg-paper flex flex-col">
