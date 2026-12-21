@@ -5,6 +5,7 @@ import { SessionProvider } from "@/components/providers/session-provider";
 import { PwaLaunchAnimation } from "@/components/pwa/pwa-launch-animation";
 import { PwaZoomLock } from "@/components/pwa/pwa-zoom-lock";
 import { PwaBottomNav } from "@/components/pwa/pwa-bottom-nav";
+import { ChristmasEffects } from "@/components/layout/christmas-effects";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -12,13 +13,14 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: "cover",
-  themeColor: "#0f172a",
+  themeColor: "#073c32",
 };
 
 export const metadata: Metadata = {
   title: "Cartygo — Verified Reseller Marketplace",
   description: "The trusted reseller-only marketplace for verified products.",
   manifest: "/manifest.json",
+  icons: { icon: "/icons/christmas.png" },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -40,9 +42,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <SessionProvider>
           <PwaZoomLock />
           <PwaLaunchAnimation />
+          <ChristmasEffects />
           <Header />
-          <div className="flex-1">{children}</div>
-          <footer className="border-t border-line bg-paper py-8 text-center text-xs text-navy-400">
+          <div className="relative z-10 flex-1">{children}</div>
+          <footer className="relative z-10 border-t border-line bg-paper py-8 text-center text-xs text-navy-400 transition-colors duration-[590ms]">
             <div className="mx-auto max-w-7xl px-6 flex flex-col md:flex-row items-center justify-between gap-4">
               <p>© {new Date().getFullYear()} Cartygo Marketplace Inc. All rights reserved.</p>
               <div className="flex items-center gap-6 text-navy-600 font-medium">

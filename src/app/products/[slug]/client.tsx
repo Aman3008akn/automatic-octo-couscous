@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/supabase/hooks";
 import { addToCart } from "@/server/cart";
 import { Button } from "@/components/ui/button";
-import { notifyCartUpdated } from "@/lib/cart-events";
+import { notifyCartFly, notifyCartUpdated } from "@/lib/cart-events";
 import { Card, CardContent } from "@/components/ui/card";
 import { ProductReviews } from "@/components/storefront/product-reviews";
 import { RelatedProducts } from "@/components/storefront/related-products";
@@ -57,7 +57,7 @@ export default function ProductDetailClient({
     ? Math.round(((product.compareAtCents - product.priceCents) / product.compareAtCents) * 100)
     : null;
 
-  async function handleAddToCart(isBuyNow = false) {
+  async function handleAddToCart(isBuyNow = false, triggerEl?: Element | null) {
     if (!session) {
       router.push(`/login?callbackUrl=/products/${product.id}`);
       return;
@@ -80,6 +80,7 @@ export default function ProductDetailClient({
       notifyCartUpdated(res.cartCount);
       router.push("/checkout");
     } else {
+      notifyCartFly(triggerEl);
       notifyCartUpdated(res.cartCount);
       setAddedSuccess(true);
       setTimeout(() => setAddedSuccess(false), 3000);
@@ -216,14 +217,16 @@ export default function ProductDetailClient({
             </div>
 
             <div className="flex flex-col sm:flex-row gap-3 pt-2">
-              <Button
-                variant="primary"
-                loading={adding}
-                onClick={() => handleAddToCart(false)}
-                className="flex-1 py-3 bg-navy-900 text-paper font-semibold hover:bg-navy-600 text-sm"
-              >
-                Add to Cart
-              </Button>
+              <div className="relative flex-1">
+                <Button
+                  variant="primary"
+                  loading={adding}
+                  onClick={(e) => handleAddToCart(false, e.currentTarget)}
+                  className="w-full py-3 bg-navy-900 text-paper font-semibold hover:bg-navy-600 text-sm"
+                >
+                  {addedSuccess ? "Added — Wrapped!" : "Add to Cart"}
+                </Button>
+              </div>
               <Button
                 variant="primary"
                 loading={buying}

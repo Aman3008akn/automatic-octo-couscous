@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { CartygoLogoIcon } from "@/components/ui/cartygo-logo";
+import { ChristmasVillage } from "@/components/layout/christmas-effects";
 
 export function Footer() {
   return (
-    <footer className="border-t border-line bg-navy-900 text-navy-100">
+    <footer className="relative overflow-hidden border-t border-line bg-navy-900 text-navy-100">
       {/* Newsletter Strip */}
       <div className="bg-navy-800 border-b border-navy-700 py-8">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-6">
@@ -108,6 +109,9 @@ export function Footer() {
           </div>
         </div>
       </div>
+
+      {/* Illustrated Animated Christmas Village Skyline */}
+      <ChristmasVillage />
     </footer>
   );
 }

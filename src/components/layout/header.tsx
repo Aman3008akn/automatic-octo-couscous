@@ -6,34 +6,15 @@ import { useSession, signOut } from "@/lib/supabase/hooks";
 import { useEffect, useState, useRef } from "react";
 import { getHeaderSummary } from "@/server/cart";
 import { getSearchSuggestions } from "@/server/search";
-import { CART_UPDATED_EVENT } from "@/lib/cart-events";
-import { StatusBadge } from "@/components/ui/status-badge";
+import { CART_UPDATED_EVENT, CART_LANDED_EVENT } from "@/lib/cart-events";
 import { CartygoLogoIcon } from "@/components/ui/cartygo-logo";
 import { ActiveUsersBanner } from "@/components/layout/active-users-banner";
-
-import { 
-  Tv, 
-  Smartphone, 
-  Laptop, 
-  Coffee, 
-  Shirt, 
-  Sparkles, 
-  Dumbbell, 
-  Gamepad2, 
-  Tag 
-} from "lucide-react";
-
-const CATEGORIES_STRIP = [
-  { name: "Electronics", slug: "electronics", icon: Tv },
-  { name: "Mobiles & Tablets", slug: "mobiles-tablets", icon: Smartphone },
-  { name: "Computers & Laptops", slug: "computers-laptops", icon: Laptop },
-  { name: "Home & Kitchen", slug: "home-kitchen", icon: Coffee },
-  { name: "Fashion & Apparel", slug: "fashion-apparel", icon: Shirt },
-  { name: "Beauty & Care", slug: "beauty-care", icon: Sparkles },
-  { name: "Sports & Fitness", slug: "sports-fitness", icon: Dumbbell },
-  { name: "Gaming & Consoles", slug: "gaming", icon: Gamepad2 },
-  { name: "Today's Deals", slug: "deals", icon: Tag },
-];
+import { storefrontCategories } from "@/lib/storefront-categories";
+import { HeaderFairyLights } from "@/components/layout/christmas-effects";
+import { MIDNIGHT_PLAY_EVENT } from "@/lib/midnight-ride-controller";
+import { ENABLE_MIDNIGHT_RIDE } from "@/lib/seasonal-theme";
+import { WelcomeOffer } from "@/components/storefront/welcome-offer";
+import { ChevronDown, CirclePlay, TreePine, MapPin, Menu, Search, ShoppingCart, Snowflake, Tag, UserRound } from "lucide-react";
 
 export function Header() {
   const pathname = usePathname();
@@ -47,9 +28,25 @@ export function Header() {
   const [suggestions, setSuggestions] = useState<{ title: string; slug: string; categoryName: string }[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const accountRef = useRef<HTMLDivElement>(null);
+  const [cartPop, setCartPop] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    let popTimer: ReturnType<typeof setTimeout> | null = null;
+    const handleLanded = () => {
+      setCartPop(true);
+      if (popTimer) clearTimeout(popTimer);
+      popTimer = setTimeout(() => setCartPop(false), 450);
+    };
+    window.addEventListener(CART_LANDED_EVENT, handleLanded);
+    return () => {
+      window.removeEventListener(CART_LANDED_EVENT, handleLanded);
+      if (popTimer) clearTimeout(popTimer);
+    };
+  }, []);
+
+  const showRide = ENABLE_MIDNIGHT_RIDE && (pathname === "/search" || pathname.startsWith("/products/"));
   const sessionUserId = session?.user?.id;
 
   useEffect(() => {
@@ -119,12 +116,23 @@ export function Header() {
   // Close dropdowns when clicking outside
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
+      if (!accountRef.current?.contains(e.target as Node)) setAccountMenuOpen(false);
       if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
         setShowSuggestions(false);
       }
     }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setAccountMenuOpen(false);
+        setShowSuggestions(false);
+      }
+    }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
   }, []);
 
   function handleSearchSubmit(e: React.FormEvent) {
@@ -141,81 +149,75 @@ export function Header() {
   const isReseller = role === "APPROVED_RESELLER" || isAdmin || isResellerVerified;
 
   return (
-    <header className="sticky top-0 z-50 shadow-sm flex flex-col bg-white">
-      {/* 0. Live Active Users & Retailer Excitement Pop-Up Banner */}
-      <ActiveUsersBanner />
-
-      {/* 1. Top Utility Announcement Bar (Hidden on Mobile) */}
-      <div className="hidden sm:flex bg-navy-900 text-white text-[11px] py-1.5 px-4 sm:px-8 items-center justify-between font-medium">
-        <div className="flex items-center gap-4">
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-success animate-pulse"></span>
-            Deliver to: <strong className="text-amber-400 font-semibold">India (INR ₹)</strong>
+    <header className="sticky top-0 z-50 border-b border-[#e7dfcf] bg-[#fffdf8] text-[#123e33]">
+      {pathname.startsWith("/reseller") && <ActiveUsersBanner />}
+      <div className="bg-[#073c32] text-[#fff9ed]">
+        <div className="mx-auto flex h-8 max-w-[1360px] items-center justify-center px-3 text-[11px] font-medium sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr] lg:h-9 lg:px-10 lg:text-xs">
+          <span className="hidden items-center gap-1.5 md:flex">
+            <MapPin size={14} className="text-[#f4cf86]" /> India (INR ₹)
           </span>
-          <span className="hidden md:inline text-navy-400">|</span>
-          <span className="hidden md:inline text-navy-100">Free Express Shipping on Orders Over ₹999</span>
-        </div>
-
-        <div className="flex items-center gap-4 text-navy-100">
-          <Link href={isReseller ? "/reseller/dashboard" : "/reseller"} className="hover:text-amber-400 transition-colors font-medium">
-            {isReseller ? "🏪 Seller Dashboard" : "Sell on Cartygo"}
-          </Link>
-          <span>•</span>
-          <Link href="/orders" className="hover:text-amber-400 transition-colors">
-            Track Order
-          </Link>
+          <div className="relative flex items-center gap-3">
+            <HeaderFairyLights />
+            <Snowflake className="h-3.5 w-3.5 text-[#f4cf86]" aria-hidden="true" />
+            <span>Free express shipping on orders over <strong className="text-[#ffdb8e]">₹999</strong></span>
+            <Snowflake className="h-3.5 w-3.5 text-[#f4cf86]" aria-hidden="true" />
+          </div>
+          <div className="hidden items-center justify-end gap-3 md:flex">
+            <Link href={isReseller ? "/reseller/dashboard" : "/reseller"} className="hover:text-[#ffdb8e]">
+              {isReseller ? "Seller Dashboard" : "Sell on Cartygo"}
+            </Link>
+            <span className="h-3 border-r border-white/35" />
+            <Link href="/orders" className="hover:text-[#ffdb8e]">Track Order</Link>
+          </div>
         </div>
       </div>
-
-      {/* 2. Main Marketplace Header Bar (Dark on mobile, Light on desktop) */}
-      <div className="bg-[#050B14] sm:bg-paper/98 sm:border-b sm:border-line w-full">
-        <div className="mx-auto flex h-16 sm:h-18 max-w-7xl items-center justify-between gap-2 sm:gap-4 px-4 sm:px-6 lg:px-8 py-2.5">
-          {/* Brand Logo */}
-          <Link href="/" className="group flex items-center gap-2 shrink-0">
-            <CartygoLogoIcon className="h-8 w-8 sm:h-10 sm:w-10 text-amber-500 sm:text-navy-900 transition-transform group-hover:scale-105" />
-            <div className="flex flex-col">
-              <span className="font-display text-xl sm:text-2xl font-bold tracking-tight text-white sm:text-ink leading-none">
-                CARTYGO
+      <div className="border-b border-[#ede7db]">
+        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2.5 sm:px-6 md:flex-nowrap md:py-4 lg:gap-x-8 lg:px-10">
+          <Link href="/" aria-label="Cartygo home" className="flex shrink-0 items-center gap-2">
+            <span className="relative">
+              <CartygoLogoIcon className="h-9 w-9 md:h-11 md:w-11" />
+              <svg viewBox="0 0 44 28" className="absolute -left-[14%] -top-[23%] w-[86%] -rotate-[23deg]" aria-hidden="true">
+                <path d="M9 22C15 10 17 5 9 11Q23 -10 39 22Z" fill="#cd2132" />
+                <path d="M9 11Q19 0 17 11L13 19L7 7Z" fill="#ac1228" />
+                <circle cx="7" cy="10" r="5.4" fill="#fff" stroke="#e5d8c8" />
+                <path d="M10 19Q25 15 40 19Q44 22 40 26Q26 22 10 26Q6 23 10 19Z" fill="#fffcf6" stroke="#e5d8c8"/>
+              </svg>
+            </span>
+            <span className="flex flex-col items-center">
+              <span className="font-display text-[20px] font-extrabold leading-none tracking-[.09em] lg:text-[27px]">CARTYGO</span>
+              <span className="mt-1 flex items-center gap-1.5 text-[7px] font-bold uppercase tracking-[.25em] text-[#9a6825] lg:text-[8px]">
+                <span className="h-px w-4 bg-current opacity-60" />
+                Verified India
+                <span className="h-px w-4 bg-current opacity-60" />
               </span>
-              <span className="text-[8px] sm:text-[10px] font-mono font-medium text-amber-500 sm:text-navy-600 tracking-widest uppercase">
-                Verified Marketplace
-              </span>
-            </div>
+            </span>
           </Link>
 
-          {/* Prominent Center Search Engine Bar (Desktop Only) */}
-          <div ref={searchRef} className="relative flex-1 max-w-2xl mx-2 hidden sm:block">
-            <form onSubmit={handleSearchSubmit} className="flex items-center rounded-card border border-navy-600/30 bg-white shadow-sm focus-within:border-navy-900 focus-within:ring-2 focus-within:ring-navy-400/30 overflow-hidden">
+          <div ref={searchRef} className="relative order-last min-w-0 w-full md:order-none md:max-w-[640px] md:flex-1">
+            <form onSubmit={handleSearchSubmit} role="search" className="flex items-center overflow-hidden rounded-full border border-[#d7d7ca] bg-white pl-1 pr-1 shadow-sm focus-within:border-[#175446] focus-within:ring-2 focus-within:ring-[#175446]/15">
               <select
+                aria-label="Search category"
                 value={selectedCategory}
                 onChange={(e) => setSelectedCategory(e.target.value)}
-                className="bg-navy-50/70 border-r border-line text-xs font-semibold text-ink px-3 py-2.5 outline-none cursor-pointer hover:bg-navy-100/60 transition-colors"
+                className="hidden cursor-pointer border-r border-[#dfdcd1] bg-transparent pl-4 pr-1 text-xs font-semibold outline-none lg:block"
               >
                 <option value="all">All Categories</option>
-                <option value="electronics">Electronics</option>
-                <option value="mobiles-tablets">Mobiles & Tablets</option>
-                <option value="computers-laptops">Computers</option>
-                <option value="home-kitchen">Home & Kitchen</option>
-                <option value="fashion-apparel">Fashion</option>
+                {storefrontCategories.map(([label, slug]) => <option key={slug} value={slug}>{label}</option>)}
               </select>
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onFocus={() => searchQuery.length >= 2 && setShowSuggestions(true)}
-                placeholder="Search products, brands and categories..."
-                className="w-full px-4 py-2 text-sm text-ink outline-none placeholder:text-navy-400"
+                placeholder="Search gifts and products"
+                aria-label="Search products"
+                className="h-10 min-w-0 flex-1 bg-transparent px-3 text-sm text-ink outline-none placeholder:text-[#737a77] md:h-11 lg:px-5"
               />
-              <button
-                type="submit"
-                className="bg-amber-500 hover:bg-amber-600 text-navy-900 font-bold px-5 py-2.5 flex items-center justify-center transition-colors"
-              >
-                <svg className="w-4 h-4 stroke-[2.5]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
+              <button type="submit" aria-label="Search" className="grid h-8 w-8 place-items-center rounded-full bg-[#bb1e2d] text-white transition-colors hover:bg-[#9e1825] md:h-9 md:w-9">
+                <Search size={18} strokeWidth={2.2} />
               </button>
             </form>
-            
+
             {showSuggestions && suggestions.length > 0 && (
               <div className="absolute top-full left-0 right-0 mt-1 rounded-card border border-line bg-white shadow-lg z-50 overflow-hidden divide-y divide-line">
                 {suggestions.map((item) => (
@@ -228,43 +230,40 @@ export function Header() {
             )}
           </div>
 
-          {/* Right Account & Shopping Actions */}
-          <div className="flex items-center gap-3 sm:gap-4">
-            
-            {/* Mobile Account Button (White Pill) */}
-            <button
-              onClick={() => setAccountMenuOpen(!accountMenuOpen)}
-              className="sm:hidden flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-navy-900 shadow-sm"
-            >
-              <svg className="w-4 h-4 text-blue-600 fill-current" viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
-              Account
-            </button>
-
-            {/* Desktop Account Dropdown Menu */}
-            <div className="relative hidden sm:block">
+          <div ref={accountRef} className="relative flex shrink-0 items-center gap-3 text-[13px] font-semibold sm:gap-5 xl:gap-6">
+            {pathname === "/" && <WelcomeOffer />}
+            {showRide && (
               <button
-                onClick={() => setAccountMenuOpen(!accountMenuOpen)}
-                className="flex items-center gap-1.5 rounded-card border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-navy-50 transition-colors"
+                type="button"
+                aria-label="Midnight Ride"
+                className="flex h-9 items-center gap-1.5 text-[#b71d2b] hover:text-[#8a1120]"
+                onClick={() => window.dispatchEvent(new Event(MIDNIGHT_PLAY_EVENT))}
               >
-                <div className="text-left">
-                  <p className="text-[10px] uppercase text-navy-400 font-mono">
-                    {session ? "Welcome back" : "Hello, Sign In"}
-                  </p>
-                  <p className="font-bold text-ink text-xs line-clamp-1">
-                    {session?.user?.name || session?.user?.email || "Account & Orders ▾"}
-                  </p>
-                </div>
+                <CirclePlay size={21} />
+                <span className="hidden xl:inline">Midnight Ride</span>
               </button>
-            </div>
-
-            {/* Mobile / Desktop Menu Popover */}
+            )}
+            <button
+              type="button"
+              aria-label="Account and orders"
+              aria-expanded={accountMenuOpen}
+              onClick={() => setAccountMenuOpen(!accountMenuOpen)}
+              className="flex h-9 items-center gap-1.5 hover:text-[#b41d2c]"
+            >
+              <UserRound size={21} />
+              <span className="hidden max-w-[95px] truncate lg:block">{session?.user?.name || "Account"}</span>
+              <ChevronDown size={14} className="hidden lg:block" />
+            </button>
             {accountMenuOpen && (
-              <div className="absolute top-16 right-4 sm:top-auto sm:right-0 sm:mt-2 w-56 rounded-card border border-line bg-white p-2 shadow-xl z-50 text-xs divide-y divide-line">
+              <div className="absolute top-full right-0 mt-2 w-56 rounded-card border border-line bg-white p-2 shadow-xl z-50 text-xs divide-y divide-line">
+                <Link href={isReseller ? "/reseller/dashboard" : "/reseller"} onClick={() => setAccountMenuOpen(false)} className="block px-3 py-2 md:hidden">
+                  {isReseller ? "Seller Dashboard" : "Sell on Cartygo"}
+                </Link>
                 {session ? (
                   <>
                     <div className="p-2">
                       <p className="font-bold text-ink">{session.user?.name}</p>
-                      <p className="text-navy-400 font-mono text-[11px]">{session.user?.email}</p>
+                      <p className="text-navy-400 font-mono text-[11px] break-all">{session.user?.email}</p>
                     </div>
                     <div className="py-1">
                       <Link href="/orders" onClick={() => setAccountMenuOpen(false)} className="block px-3 py-1.5 hover:bg-navy-50 font-medium text-ink">📦 My Orders</Link>
@@ -300,73 +299,46 @@ export function Header() {
               </div>
             )}
 
-            {/* Shopping Cart Button */}
+
+            <span className="hidden h-5 w-px bg-[#dcd8cb] sm:block" />
             <Link
               href="/cart"
-              className="relative flex items-center justify-center sm:gap-2 sm:rounded-card sm:bg-navy-900 sm:px-3.5 sm:py-2 text-xs font-bold text-white sm:text-amber-400 sm:hover:bg-navy-600 transition-colors"
+              aria-label={`Cart, ${cartCount} items`}
+              data-cart-target="true"
+              className={`relative flex h-9 items-center gap-2 hover:text-[#b41d2c] transition-transform ${cartPop ? "scale-110" : ""}`}
             >
-              <svg className="w-6 h-6 sm:w-5 sm:h-5 stroke-2 sm:stroke-none sm:text-base fill-transparent sm:fill-current" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
-              </svg>
-              <span className="hidden sm:inline">Cart</span>
-              
-              {/* Badge */}
-              <span className={`absolute -top-1 -right-1 sm:static flex h-4 w-4 sm:h-5 sm:w-5 items-center justify-center rounded-full bg-amber-500 text-[9px] sm:text-[11px] font-bold text-navy-900 ${cartCount === 0 ? 'hidden' : ''}`}>
-                {cartCount}
-              </span>
+              <ShoppingCart size={21} />
+              <span className="hidden lg:inline">Cart</span>
+              {cartCount > 0 && (
+                <span className="absolute -top-1 -right-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#bb1e2d] px-1 text-[10px] font-bold text-white lg:static">
+                  {cartCount}
+                </span>
+              )}
             </Link>
           </div>
         </div>
       </div>
-
-      {/* 3. Category Navigation Strip (Scrollable on mobile) */}
-      <nav className="border-b sm:border-t sm:border-b-0 border-line bg-navy-50 overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 flex items-center gap-6 text-xs sm:text-xs font-semibold py-2.5 sm:py-2 whitespace-nowrap">
-          <Link
-            href="/search#products"
-            onClick={() => {
-              if (pathname === "/search") {
-                setTimeout(() => {
-                  const target =
-                    window.innerWidth < 1024
-                      ? document.getElementById("products-grid") || document.getElementById("products")
-                      : document.getElementById("products") || document.getElementById("products-grid");
-                  target?.scrollIntoView({ behavior: "smooth", block: "start" });
-                }, 150);
-              }
-            }}
-            className="flex items-center gap-1.5 text-navy-900 font-bold hover:text-amber-600 transition-colors"
-          >
-            <span className="text-lg leading-none">≡</span> 
-            <span>All Categories</span>
+      <nav aria-label="Shop categories" className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="mx-auto flex w-max min-w-full items-center justify-between gap-6 whitespace-nowrap px-3 text-xs font-medium sm:px-6 lg:gap-3.5 lg:min-w-0 lg:w-full lg:px-10 xl:max-w-[1360px] xl:text-[13px]">
+          <Link href="/search#products" className="flex items-center gap-2 py-3 font-semibold hover:text-[#bb1e2d]">
+            <Menu size={17} /> All Categories
           </Link>
-          <span className="text-line hidden sm:inline">|</span>
-          <span className="text-line sm:hidden h-4 border-l border-navy-300"></span>
-
-          {CATEGORIES_STRIP.map((cat) => {
-            const Icon = cat.icon;
-            return (
-              <Link
-                key={cat.slug}
-                href={`/search?categorySlug=${cat.slug}#products`}
-                onClick={() => {
-                  if (pathname === "/search") {
-                    setTimeout(() => {
-                      const target =
-                        window.innerWidth < 1024
-                          ? document.getElementById("products-grid") || document.getElementById("products")
-                          : document.getElementById("products") || document.getElementById("products-grid");
-                      target?.scrollIntoView({ behavior: "smooth", block: "start" });
-                    }, 150);
-                  }
-                }}
-                className="flex items-center gap-1.5 text-navy-800 sm:text-navy-600 hover:text-ink transition-colors"
-              >
-                <Icon className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                <span>{cat.name}</span>
-              </Link>
-            );
-          })}
+          <span className="h-4 border-r border-[#ded9ce]" />
+          <Link href="/#christmas-gifts" className="flex items-center gap-1.5 py-3 font-semibold text-[#bb1e2d] hover:underline">
+            <TreePine size={17} /> Christmas Shop
+          </Link>
+          {storefrontCategories.map(([name, slug]) => (
+            <Link
+              key={slug}
+              href={`/search?categorySlug=${slug}#products`}
+              className="py-3 hover:text-[#bb1e2d]"
+            >
+              {name}
+            </Link>
+          ))}
+          <Link href="/search?sort=price_asc#products" className="flex items-center gap-1.5 py-3 font-semibold hover:text-[#bb1e2d]">
+            <Tag size={15} /> Today&apos;s Deals
+          </Link>
         </div>
       </nav>
     </header>

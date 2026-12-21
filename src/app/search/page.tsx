@@ -60,7 +60,7 @@ export default async function SearchResultsPage({ searchParams }: SearchPageProp
       <AutoScrollToProducts />
       <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8 flex-1">
         {/* Results Header */}
-        <div id="products" className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-line pb-4 scroll-mt-32 sm:scroll-mt-40">
+        <div id="products" className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-line pb-4 scroll-mt-48 md:scroll-mt-44">
           <div>
             <span className="text-xs font-mono text-navy-400 uppercase tracking-wider">Marketplace Catalog Search</span>
             <h1 className="text-2xl sm:text-3xl font-display font-bold text-ink">
@@ -148,7 +148,7 @@ export default async function SearchResultsPage({ searchParams }: SearchPageProp
           </aside>
 
           {/* Results Product Grid */}
-          <div id="products-grid" className="lg:col-span-3 scroll-mt-32 sm:scroll-mt-40">
+          <div id="products-grid" className="lg:col-span-3 scroll-mt-48 md:scroll-mt-44">
             {items.length === 0 ? (
               <div className="rounded-card border border-line bg-white p-12 text-center text-navy-600">
                 <p className="text-lg font-bold text-ink">no products right now:), maybe the reseller has not approved yet</p>
@@ -161,7 +161,10 @@ export default async function SearchResultsPage({ searchParams }: SearchPageProp
                 </Link>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
+              <div
+                data-midnight-section="true"
+                className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6"
+              >
                 {items.map((prod) => (
                   <ProductCard key={prod.id} {...prod} />
                 ))}

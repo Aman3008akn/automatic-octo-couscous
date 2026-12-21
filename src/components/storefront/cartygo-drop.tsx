@@ -16,7 +16,7 @@ export function CartygoDrop({ products }: CartygoDropProps) {
     const scrollAmount = 320;
     scrollContainerRef.current.scrollBy({
       left: direction === "left" ? -scrollAmount : scrollAmount,
-      behavior: "smooth",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
     });
   }
 
@@ -25,25 +25,17 @@ export function CartygoDrop({ products }: CartygoDropProps) {
   }
 
   return (
-    <section className="relative py-2">
-      {/* Editorial Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-6 pb-3 border-b border-line gap-3">
+    <section data-midnight-section="true" className="relative border-t border-[#e9dfcc] pt-8">
+      <div className="mb-5 flex items-end justify-between gap-2">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="inline-block h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
-            <span className="text-[11px] font-mono uppercase tracking-widest text-amber-700 font-bold">
-              CURATED SELECTION
-            </span>
-          </div>
-          <h2 className="text-2xl sm:text-3xl font-display font-extrabold tracking-tight text-navy-900">
-            THE CARTYGO DROP
-          </h2>
-          <p className="text-xs sm:text-sm text-navy-600 mt-1 font-medium">
-            Fresh picks. Limited attention.
+          <p className="mb-1 text-[10px] font-bold uppercase tracking-[.18em] text-[#b32032] sm:text-xs">
+            Christmas picks
           </p>
+          <h2 className="font-display text-[22px] font-semibold tracking-tight text-[#103f33] sm:text-3xl">
+            The Cartygo Drop
+          </h2>
         </div>
-
-        <div className="flex items-center gap-3 self-end sm:self-auto">
+        <div className="flex items-center gap-3 pb-1">
           {/* Rail Navigation Buttons for Desktop Precision */}
           <div className="hidden sm:flex items-center gap-1.5">
             <button
@@ -69,8 +61,8 @@ export function CartygoDrop({ products }: CartygoDropProps) {
           </div>
 
           <Link
-            href="/search?sortBy=newest"
-            className="group flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-navy-900 hover:text-amber-600 transition-colors ml-2"
+            href="/search?sort=newest#products"
+            className="group flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#b32032] hover:underline sm:text-sm"
           >
             <span>View all</span>
             <span className="transition-transform duration-200 group-hover:translate-x-1">→</span>
@@ -81,7 +73,7 @@ export function CartygoDrop({ products }: CartygoDropProps) {
       {/* Horizontally Scrolling Rail */}
       <div
         ref={scrollContainerRef}
-        className="flex gap-4 sm:gap-6 overflow-x-auto pb-4 pt-1 px-0.5 scroll-smooth no-scrollbar snap-x snap-mandatory"
+        className="flex gap-4 sm:gap-6 overflow-x-auto pb-4 pt-1 px-0.5 no-scrollbar snap-x snap-mandatory"
         style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
       >
         {products.map((prod) => (

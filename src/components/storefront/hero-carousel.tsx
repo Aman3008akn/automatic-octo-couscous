@@ -21,7 +21,7 @@ export function HeroCarousel({ banners = BANNERS }: { banners?: any[] }) {
   const [current, setCurrent] = useState(0);
 
   useEffect(() => {
-    if (!banners || banners.length === 0) return;
+    if (banners.length < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = setInterval(() => {
       setCurrent((prev) => (prev + 1) % banners.length);
     }, 6000);
@@ -39,7 +39,7 @@ export function HeroCarousel({ banners = BANNERS }: { banners?: any[] }) {
         {banners.map((banner, index) => (
           <div
             key={banner.id}
-            className={`absolute inset-0 transition-opacity duration-700 ease-in-out ${
+            className={`absolute inset-0 transition-opacity duration-700 ease-in-out motion-reduce:transition-none ${
               index === current
                 ? "opacity-100 z-10"
                 : "opacity-0 z-0"
@@ -49,7 +49,6 @@ export function HeroCarousel({ banners = BANNERS }: { banners?: any[] }) {
               src={banner.imageUrl}
               alt={banner.title}
               fill
-              priority={index === 0}
               quality={100}
               sizes="100vw"
               className="object-cover object-center w-full h-full"

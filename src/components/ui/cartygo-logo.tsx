@@ -1,59 +1,52 @@
 export function CartygoLogoIcon({ className = "w-10 h-10" }: { className?: string }) {
   return (
-    <svg 
-      className={className} 
-      viewBox="0 0 100 100" 
-      fill="none" 
+    <svg
+      className={className}
+      viewBox="0 0 100 100"
+      fill="none"
       xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label="Cartygo"
     >
       <defs>
-        {/* Luminous Gold-Amber Gradient for outer C so it's always bright & crystal clear */}
-        <linearGradient id="cartygoCBrandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#FDE047" /> {/* bright yellow-amber */}
-          <stop offset="60%" stopColor="#F59E0B" /> {/* rich amber */}
-          <stop offset="100%" stopColor="#D97706" /> {/* deep warm amber */}
+        <linearGradient id="cartygo-gold" x1="18" y1="8" x2="86" y2="92" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#FFF2AD" />
+          <stop offset="0.32" stopColor="#E8B85B" />
+          <stop offset="0.68" stopColor="#C99032" />
+          <stop offset="1" stopColor="#F4D27A" />
         </linearGradient>
-
-        {/* Dynamic Royal Blue Gradient for cart body */}
-        <linearGradient id="cartygoCartGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#38BDF8" />
-          <stop offset="100%" stopColor="#2563EB" />
+        <linearGradient id="cartygo-navy" x1="28" y1="34" x2="78" y2="84" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#26345F" />
+          <stop offset="1" stopColor="#080D1B" />
         </linearGradient>
+        <filter id="cartygo-shadow" x="-30%" y="-30%" width="160%" height="160%">
+          <feDropShadow dx="0" dy="3" stdDeviation="3" floodColor="#050816" floodOpacity="0.28" />
+        </filter>
       </defs>
 
-      {/* Outer bold C shape representing Cartygo - high-contrast amber */}
-      <path
-        d="M80 28C74 17 62 13 49 13C28 13 13 29 13 50C13 71 28 87 49 87C63 87 74 82 80 71"
-        stroke="url(#cartygoCBrandGrad)"
-        strokeWidth="13"
-        strokeLinecap="round"
-      />
+      <g filter="url(#cartygo-shadow)">
+        <circle cx="50" cy="50" r="45" fill="url(#cartygo-navy)" />
+        <circle cx="50" cy="50" r="41.5" stroke="url(#cartygo-gold)" strokeWidth="2.5" />
 
-      {/* Shopping cart handle emerging from the C */}
-      <path
-        d="M79 28L90 28"
-        stroke="url(#cartygoCBrandGrad)"
-        strokeWidth="13"
-        strokeLinecap="round"
-      />
+        <path
+          d="M68.5 28.5C62.5 21.5 54.7 18 46 18C30.2 18 18 30.8 18 50C18 69.2 30.2 82 46 82C54.8 82 62.8 78.4 68.8 71.2"
+          stroke="url(#cartygo-gold)"
+          strokeWidth="8.5"
+          strokeLinecap="round"
+        />
 
-      {/* Shopping cart basket */}
-      <path
-        d="M28 45L40 70H75L85 45H28Z"
-        fill="url(#cartygoCartGrad)"
-      />
+        <path d="M32 46H70L64.5 69H37.5L32 46Z" fill="#F8F5EA" />
+        <path d="M37.5 69H64.5" stroke="url(#cartygo-gold)" strokeWidth="4" strokeLinecap="round" />
+        <path d="M42 46L45.5 69M58 46L54.5 69" stroke="#D9CFAF" strokeWidth="2.2" />
 
-      {/* Cart Wheels */}
-      <circle cx="46" cy="81" r="5.5" fill="#F59E0B" />
-      <circle cx="69" cy="81" r="5.5" fill="#F59E0B" />
-      
-      {/* Dynamic speed lines */}
-      <path
-        d="M2 40L9 40M4 55L13 55M2 70L9 70"
-        stroke="#FDE047"
-        strokeWidth="5"
-        strokeLinecap="round"
-      />
+        <circle cx="43" cy="77" r="5.5" fill="url(#cartygo-gold)" />
+        <circle cx="61" cy="77" r="5.5" fill="url(#cartygo-gold)" />
+        <circle cx="43" cy="77" r="2.2" fill="#11172A" />
+        <circle cx="61" cy="77" r="2.2" fill="#11172A" />
+
+        <path d="M69.5 37.5L77.5 37.5" stroke="url(#cartygo-gold)" strokeWidth="5" strokeLinecap="round" />
+        <circle cx="79" cy="37.5" r="2.5" fill="#FFF2AD" />
+      </g>
     </svg>
   );
 }

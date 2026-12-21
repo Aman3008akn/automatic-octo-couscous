@@ -5,7 +5,7 @@ import { ProductCard } from "@/components/storefront/product-card";
 import { CartygoDrop } from "@/components/storefront/cartygo-drop";
 import { PriceDrops } from "@/components/storefront/price-drops";
 import { Footer } from "@/components/storefront/footer";
-import { WelcomeOffer } from "@/components/storefront/welcome-offer";
+import { ChristmasShop } from "@/components/storefront/christmas-shop";
 import { AppDownloadBanner } from "@/components/storefront/app-download-banner";
 import { getBanners } from "@/server/banners";
 
@@ -21,47 +21,23 @@ export default async function HomePage() {
   const dropProducts = popularProducts.slice(0, 8);
 
   return (
-    <div className="min-h-screen bg-paper flex flex-col">
-      <WelcomeOffer />
-      
-      <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8 flex-1 space-y-16 sm:space-y-24 overflow-hidden">
-        {/* 1. Hero Promotional Carousel */}
-        <HeroCarousel banners={heroBanners.length > 0 ? heroBanners : undefined} />
-
-        {/* 2. Signature Culture & Discovery Rail: THE CARTYGO DROP */}
+    <div className="min-h-screen bg-[#fffcf6] flex flex-col">
+      <main className="mx-auto w-full max-w-[1360px] px-3 py-4 sm:px-6 sm:py-6 lg:px-10 flex-1 space-y-10 sm:space-y-14">
+        <ChristmasShop />
         <CartygoDrop products={dropProducts} />
-
-        {/* Editorial Divider */}
-        <div className="w-full h-px bg-line/80" />
-
-        {/* 4. Curated Verified Price Drops (4 Outstanding Deals) */}
+        <HeroCarousel banners={heroBanners.length > 0 ? heroBanners : undefined} />
         <PriceDrops products={dealProducts} />
 
-        {/* Editorial Divider */}
-        <div className="w-full h-px bg-line/80" />
-
-        {/* 5. Popular on Cartygo Section */}
         <section>
-          <div className="flex items-center justify-between mb-6 pb-3 border-b border-line">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <span className="h-2 w-2 rounded-full bg-navy-900" />
-                <span className="text-[11px] font-mono font-bold uppercase tracking-widest text-navy-500">
-                  CATALOGUE ESSENTIALS
-                </span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-display font-bold text-ink">
-                Popular on Cartygo
-              </h2>
-              <p className="text-xs sm:text-sm text-navy-600 mt-0.5">
-                Top trending items purchased by verified customers this week
-              </p>
-            </div>
+          <div className="mb-5 flex items-center justify-between gap-2">
+            <h2 className="font-display text-[22px] font-semibold tracking-tight text-[#103f33] sm:text-3xl">
+              Popular on Cartygo
+            </h2>
             <Link
-              href="/search"
-              className="group flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-navy-900 hover:text-amber-600 transition-colors"
+              href="/search#products"
+              className="group flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#b32032] hover:underline sm:text-sm"
             >
-              <span>Explore All</span>
+              <span>Explore all</span>
               <span className="transition-transform duration-200 group-hover:translate-x-1">→</span>
             </Link>
           </div>
@@ -79,11 +55,9 @@ export default async function HomePage() {
           )}
         </section>
 
-        {/* 7. Download Cartygo App / APK Banner */}
         <AppDownloadBanner />
       </main>
 
-      {/* 8. Marketplace Footer */}
       <Footer />
     </div>
   );
