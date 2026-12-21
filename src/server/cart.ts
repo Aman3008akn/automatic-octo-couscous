@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/authz";
+import { priceCart, priceCartLine } from "@/lib/christmas-spin";
 
 export type CartActionResult =
   | { ok: true; cartCount?: number }
@@ -72,23 +73,27 @@ export async function getCart() {
       shippingCents: 0,
       taxCents: 0,
       totalCents: 0,
+      spinVariantId: null,
     };
   }
 
   // Fetch variant details for all cart items
   const variantIds = cart.items.map((i) => i.variantId);
-  const variants = await prisma.productVariant.findMany({
-    where: { id: { in: variantIds } },
-    include: {
-      product: {
-        include: {
-          images: { take: 1, orderBy: { sortOrder: "asc" } },
-          resellerProfile: { select: { legalName: true, id: true, fulfillmentMode: true, status: true } },
+  const [spin, variants] = await Promise.all([
+    prisma.christmasSpin.findUnique({ where: { userId }, select: { variantId: true, orderId: true } }),
+    prisma.productVariant.findMany({
+      where: { id: { in: variantIds } },
+      include: {
+        product: {
+          include: {
+            images: { take: 1, orderBy: { sortOrder: "asc" } },
+            resellerProfile: { select: { legalName: true, id: true, fulfillmentMode: true, status: true } },
+          },
         },
+        inventory: true,
       },
-      inventory: true,
-    },
-  });
+    }),
+  ]);
 
   const variantMap = new Map(variants.map((v) => [v.id, v]));
 
@@ -96,13 +101,15 @@ export async function getCart() {
 
   const detailedItems = cart.items.map((item) => {
     const v = variantMap.get(item.variantId);
-    const unitPriceCents = v?.priceCents ?? 0;
-    const lineTotalCents = unitPriceCents * item.quantity;
-    
     // Check product and reseller approval status
     const isSellable = v?.product.status === "APPROVED" && v?.product.resellerProfile?.status === "APPROVED";
+    const line = priceCartLine(
+      v?.priceCents ?? 0,
+      item.quantity,
+      isSellable && spin?.variantId === item.variantId && !spin.orderId
+    );
     if (isSellable) {
-      subtotalCents += lineTotalCents;
+      subtotalCents += line.lineTotalCents;
     }
 
     const isCartygoFulfill = v?.product.resellerProfile.fulfillmentMode === "cartygo" || v?.product.resellerProfile.fulfillmentMode === "cartigo";
@@ -115,8 +122,8 @@ export async function getCart() {
       variantId: item.variantId,
       productId: v?.product.id ?? "",
       quantity: item.quantity,
-      unitPriceCents,
-      lineTotalCents,
+      ...line,
+      slug: v?.product.slug,
       sku: v?.sku ?? "N/A",
       title: v?.product.title ?? "Product",
       brand: v?.product.brand ?? "",
@@ -124,35 +131,31 @@ export async function getCart() {
       resellerName: v?.product.resellerProfile.legalName ?? "Verified Reseller",
       resellerProfileId: v?.product.resellerProfile.id ?? "",
       availableStock: v?.inventory?.available ?? 0,
-      compareAtCents: (v?.product as any)?.compareAtCents ?? Math.round(unitPriceCents * 1.25),
+      compareAtCents: v?.compareAtCents ?? line.regularPriceCents,
       deliveryEstimate,
       isAvailable: isSellable,
     };
   });
 
-  // Free shipping over ₹999 (99900 cents), otherwise ₹99 (9900 cents)
-  const shippingCents = subtotalCents > 0 ? (subtotalCents >= 99900 ? 0 : 9900) : 0;
-  // 18% GST
-  const taxCents = Math.round(subtotalCents * 0.18);
-  const totalCents = subtotalCents + shippingCents + taxCents;
-
+  const spinVariantId = detailedItems.find((item) => item.spinOffer)?.variantId ?? null;
   return {
     id: cart.id,
     items: detailedItems,
-    subtotalCents,
-    shippingCents,
-    taxCents,
-    taxLabel: "Estimated GST (18%)",
-    totalCents,
+    spinVariantId,
+    ...priceCart(subtotalCents, !!spinVariantId),
+    taxLabel: spinVariantId ? "Additional tax on regular items" : "Estimated GST (18%)",
   };
 }
 
 /**
  * Add product variant to cart.
  */
-export async function addToCart(variantIdOrSlug: string, quantity = 1): Promise<CartActionResult> {
+export async function addToCart(variantIdOrSlug: string, quantity = 1, onlyIfMissing = false): Promise<CartActionResult> {
   const session = await requireSession();
   const userId = (session.user as { id: string }).id;
+  if (!Number.isSafeInteger(quantity) || quantity < 1) {
+    return { ok: false, error: "Choose a valid quantity." };
+  }
 
   let variant: {
     id: string;
@@ -236,6 +239,7 @@ export async function addToCart(variantIdOrSlug: string, quantity = 1): Promise<
     const currentTotalCount = cart.items.reduce((sum, it) => sum + it.quantity, 0);
 
     if (existingItem) {
+      if (onlyIfMissing) return { ok: true, cartCount: currentTotalCount };
       const newQty = existingItem.quantity + quantity;
       if (newQty > available) {
         return { ok: false, error: `Cannot add more than available stock (${available} units).` };
@@ -268,6 +272,7 @@ export async function updateCartItemQuantity(cartItemId: string, quantity: numbe
     const session = await requireSession();
     const userId = (session.user as { id: string }).id;
 
+    if (!Number.isSafeInteger(quantity)) return { ok: false, error: "Choose a valid quantity." };
     if (quantity <= 0) {
       return removeFromCart(cartItemId);
     }

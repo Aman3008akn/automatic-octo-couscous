@@ -275,7 +275,7 @@ export default function CartPage() {
                     {/* Product Details */}
                     <div className="flex-1 flex flex-col justify-between">
                       <div>
-                        <Link href={`/products/${item.variantId}`} className="hover:text-amber-600 transition-colors">
+                        <Link href={`/products/${item.slug ?? item.variantId}`} className="hover:text-amber-600 transition-colors">
                           <h3 className="text-lg font-bold text-ink leading-tight line-clamp-2">{item.title}</h3>
                         </Link>
                         <p className="text-sm text-navy-600 mt-1 font-medium">
@@ -291,13 +291,24 @@ export default function CartPage() {
                               ₹{(compareAt / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}
                             </span>
                           )}
-                          {discountPct > 0 && (
+                          {item.spinOffer ? (
+                            <span className="mb-1 rounded bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-800">
+                              Lucky Spin · 1 item
+                            </span>
+                          ) : discountPct > 0 && (
                             <span className="text-success font-bold text-xs mb-1 bg-success/10 px-1.5 py-0.5 rounded">
                               {discountPct}% OFF
                             </span>
                           )}
                         </div>
 
+                        {item.spinOffer && (
+                          <p className="mt-2 text-xs font-medium text-emerald-800">
+                            {item.quantity === 1
+                              ? "Delivery and tax included on this item."
+                              : `Additional units: ${item.quantity - 1} × ₹${(item.regularPriceCents / 100).toLocaleString("en-IN")} · Line total ₹${(item.lineTotalCents / 100).toLocaleString("en-IN")}`}
+                          </p>
+                        )}
                         <p className="text-xs text-navy-500 mt-3 font-medium flex items-center gap-1.5">
                           <span className="text-sm">🚚</span> {(item as any).deliveryEstimate || "Standard Delivery in 3-4 days"}
                         </p>

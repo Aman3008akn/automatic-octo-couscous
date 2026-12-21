@@ -277,6 +277,17 @@ model InventoryAdjustment {
 // Cart & wishlist
 // ---------------------------------------------------------------------------
 
+// The account ID is the MongoDB primary key, including for a no-offer result.
+model ChristmasSpin {
+  userId    String   @id @map("_id") @db.ObjectId
+  variantId String?  @db.ObjectId
+  brand     String?
+  title     String?
+  imageUrl  String?
+  orderId   String?  @db.ObjectId
+  createdAt DateTime @default(now())
+}
+
 model Cart {
   id        String     @id @default(auto()) @map("_id") @db.ObjectId
   userId    String     @unique @db.ObjectId

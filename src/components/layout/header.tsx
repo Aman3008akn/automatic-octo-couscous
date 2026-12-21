@@ -14,6 +14,7 @@ import { HeaderFairyLights } from "@/components/layout/christmas-effects";
 import { MIDNIGHT_PLAY_EVENT } from "@/lib/midnight-ride-controller";
 import { ENABLE_MIDNIGHT_RIDE } from "@/lib/seasonal-theme";
 import { WelcomeOffer } from "@/components/storefront/welcome-offer";
+import { SpinBanner } from "@/components/storefront/spin-banner";
 import { ChevronDown, CirclePlay, TreePine, MapPin, Menu, Search, ShoppingCart, Snowflake, Tag, UserRound } from "lucide-react";
 
 export function Header() {
@@ -231,7 +232,7 @@ export function Header() {
           </div>
 
           <div ref={accountRef} className="relative flex shrink-0 items-center gap-3 text-[13px] font-semibold sm:gap-5 xl:gap-6">
-            {pathname === "/" && <WelcomeOffer />}
+            {pathname === "/" && <SpinBanner />}
             {showRide && (
               <button
                 type="button"
@@ -256,6 +257,7 @@ export function Header() {
             </button>
             {accountMenuOpen && (
               <div className="absolute top-full right-0 mt-2 w-56 rounded-card border border-line bg-white p-2 shadow-xl z-50 text-xs divide-y divide-line">
+                {pathname === "/" && <WelcomeOffer />}
                 <Link href={isReseller ? "/reseller/dashboard" : "/reseller"} onClick={() => setAccountMenuOpen(false)} className="block px-3 py-2 md:hidden">
                   {isReseller ? "Seller Dashboard" : "Sell on Cartygo"}
                 </Link>

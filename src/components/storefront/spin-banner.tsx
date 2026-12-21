@@ -1,54 +1,90 @@
 "use client";
 
-import { useState } from "react";
-import { SpinWheel } from "@/components/storefront/spin-wheel";
+import { useEffect, useRef, useState } from "react";
+import { Gift, X } from "lucide-react";
+import { useSession } from "@/lib/supabase/hooks";
+import type { SpinState } from "@/lib/christmas-spin";
+import { getSpinState } from "@/server/christmas-spin";
+import { SpinWheel } from "./spin-wheel";
+import styles from "./spin-wheel.module.css";
 
 export function SpinBanner() {
-  const [showWheel, setShowWheel] = useState(false);
+  const { data, status } = useSession();
+  const account = data?.user?.id ?? "guest";
+  return <SpinLauncher key={account} account={account} ready={status !== "loading"} />;
+}
+
+function SpinLauncher({ account, ready }: { account: string; ready: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [state, setState] = useState<SpinState | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    const key = "cartygo:christmas-spin:seen:" + account;
+    const url = new URL(window.location.href);
+    const returning = url.searchParams.get("spin") === "1";
+    let seen = false;
+    try { seen = !!localStorage.getItem(key); } catch { /* Storage is optional. */ }
+
+    // A dismissal only controls the popup. Eligibility always comes from the server.
+    if (seen && !returning && !reload && !dialog.current?.open) return;
+    setFailed(false);
+    getSpinState().then((next) => {
+      if (cancelled) return;
+      setState(next);
+      if (returning) {
+        url.searchParams.delete("spin");
+        window.history.replaceState(window.history.state, "", url);
+      }
+      if (next.result || !next.products.length || (!returning && seen)) return;
+      if (document.querySelector("dialog[open]") && !dialog.current?.open) return;
+      dialog.current?.showModal();
+      try { localStorage.setItem(key, "1"); } catch { /* Keep browsing without persistence. */ }
+    }).catch(() => {
+      if (!cancelled) setFailed(true);
+    });
+    return () => { cancelled = true; };
+  }, [account, ready, reload]);
+
+  function open() {
+    if (!state || failed) setReload((n) => n + 1);
+    dialog.current?.showModal();
+  }
 
   return (
     <>
-      <div 
-        onClick={() => setShowWheel(true)}
-        className="w-full relative overflow-hidden rounded-3xl bg-gradient-to-r from-navy-900 via-indigo-900 to-purple-900 cursor-pointer group shadow-lg hover:shadow-xl transition-all duration-300"
+      <button
+        type="button"
+        aria-label="Lucky Spin"
+        aria-haspopup="dialog"
+        onClick={open}
+        className="flex h-9 items-center gap-1.5 text-[#b71d2b] hover:text-[#8a1120]"
       >
-        {/* Background Effects */}
-        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-30 mix-blend-overlay"></div>
-        <div className="absolute -right-20 -top-20 w-64 h-64 bg-amber-400 rounded-full blur-[80px] opacity-20 group-hover:opacity-40 transition-opacity"></div>
-        <div className="absolute -left-20 -bottom-20 w-64 h-64 bg-pink-500 rounded-full blur-[80px] opacity-20 group-hover:opacity-40 transition-opacity"></div>
-
-        <div className="relative z-10 px-6 py-10 sm:px-12 sm:py-14 flex flex-col md:flex-row items-center justify-between gap-8">
-          
-          <div className="text-center md:text-left text-white max-w-xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-xs font-bold uppercase tracking-widest mb-4">
-              <span className="w-2 h-2 rounded-full bg-success animate-pulse"></span>
-              Live Now
-            </div>
-            <h2 className="font-display font-black text-3xl sm:text-5xl mb-4 leading-tight">
-              Spin to Win <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-200 to-yellow-500">Amazing Prizes</span>
-            </h2>
-            <p className="text-indigo-100 font-medium sm:text-lg mb-6">
-              Every spin is a chance to win flat discounts, free shipping, and exclusive offers on Cartygo!
-            </p>
-            <button className="bg-gradient-to-r from-amber-400 to-orange-500 text-navy-900 font-black uppercase tracking-widest px-8 py-4 rounded-xl shadow-[0_0_20px_rgba(251,191,36,0.4)] hover:scale-105 active:scale-95 transition-all w-full sm:w-auto">
-              Tap to Spin
-            </button>
+        <Gift size={21} />
+        <span className="hidden xl:inline">Lucky Spin</span>
+      </button>
+      <dialog ref={dialog} aria-label="Christmas Lucky Spin" className={styles.dialog}>
+        <button
+          type="button"
+          aria-label="Close Lucky Spin"
+          className={styles.close}
+          onClick={() => dialog.current?.close()}
+        >
+          <X size={19} />
+        </button>
+        {state ? (
+          <SpinWheel state={state} onChange={setState} onClose={() => dialog.current?.close()} />
+        ) : (
+          <div className={styles.loading} role="status">
+            {failed ? (
+              <button className={styles.action} onClick={() => setReload((n) => n + 1)}>Try again</button>
+            ) : "Loading the Christmas offers…"}
           </div>
-
-          {/* Decorative Wheel Icon on the right */}
-          <div className="relative w-48 h-48 sm:w-64 sm:h-64 shrink-0 pointer-events-none drop-shadow-2xl">
-            <div className="w-full h-full rounded-full border-[6px] border-amber-400 bg-navy-900 relative overflow-hidden animate-[spin_8s_linear_infinite]" style={{ background: "conic-gradient(#FF5733 0 60deg, #FFC300 60deg 120deg, #33FF57 120deg 180deg, #33C3FF 180deg 240deg, #8333FF 240deg 300deg, #FF33F5 300deg 360deg)" }}>
-              <div className="absolute inset-3 rounded-full bg-navy-900/40 backdrop-blur-sm border border-white/20 flex items-center justify-center">
-                <span className="font-black text-white text-xl uppercase tracking-widest drop-shadow-md">Win!</span>
-              </div>
-            </div>
-            {/* The fixed pointer over the spinning wheel */}
-            <div className="absolute -top-3 left-1/2 -translate-x-1/2 w-6 h-8 bg-white z-10 drop-shadow-md" style={{ clipPath: "polygon(50% 100%, 0 0, 100% 0)" }}></div>
-          </div>
-        </div>
-      </div>
-
-      {showWheel && <SpinWheel onClose={() => setShowWheel(false)} />}
+        )}
+      </dialog>
     </>
   );
 }

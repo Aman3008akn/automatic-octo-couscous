@@ -143,6 +143,8 @@ export default function CheckoutPage() {
       country: "IN",
       phone,
       paymentMethod,
+      expectedTotalCents: cartSummary.totalCents,
+      expectedSpinVariantId: cartSummary.spinVariantId,
     });
 
     setLoading(false);
@@ -390,6 +392,11 @@ export default function CheckoutPage() {
               <div className="p-6 text-sm text-navy-600">
                 {cartSummary && (
                   <div className="space-y-3 mb-6 pb-4 border-b border-line text-xs">
+                    {cartSummary.spinVariantId && (
+                      <p className="rounded-lg bg-emerald-50 p-3 font-semibold text-emerald-900">
+                        Lucky Spin applied · 1 item for ₹1, delivery and tax included.
+                      </p>
+                    )}
                     <div className="flex justify-between items-center text-navy-800">
                       <span>Items ({cartSummary.items.length})</span>
                       <span className="font-semibold">₹{(cartSummary.subtotalCents / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span>

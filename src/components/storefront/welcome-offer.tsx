@@ -14,10 +14,10 @@ export function WelcomeOffer() {
         onClick={() => dialog.current?.showModal()}
         aria-haspopup="dialog"
         aria-label="Welcome gift"
-        className="flex h-9 items-center gap-1.5 text-[#b71d2b] hover:text-[#8a1120]"
+        className="flex h-9 items-center gap-1.5 px-3 text-[#b71d2b] hover:text-[#8a1120]"
       >
-        <Gift size={21} />
-        <span className="hidden xl:inline">Welcome gift</span>
+        <Gift size={16} />
+        <span>Welcome gift</span>
       </button>
       <dialog
         ref={dialog}

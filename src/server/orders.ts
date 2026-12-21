@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession, requireRole } from "@/lib/authz";
 import { getCart } from "./cart";
+import { orderLines } from "@/lib/christmas-spin";
 import type { OrderStatus } from "@prisma/client";
 import {
   sendOrderConfirmationEmail,
@@ -24,6 +25,8 @@ const checkoutSchema = z.object({
   country: z.string().min(2, "Country is required."),
   phone: z.string().min(6, "Phone number is required."),
   paymentMethod: z.enum(["CARD", "COD"]),
+  expectedTotalCents: z.number().int().nonnegative().optional(),
+  expectedSpinVariantId: z.string().nullable().optional(),
 });
 
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
@@ -72,6 +75,11 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
   if (!cart || cart.items.length === 0) {
     return { ok: false, error: "Your shopping cart is empty.", code: "EMPTY_CART" };
   }
+  if ((data.expectedTotalCents !== undefined && data.expectedTotalCents !== cart.totalCents) ||
+      (data.expectedSpinVariantId !== undefined && data.expectedSpinVariantId !== cart.spinVariantId)) {
+    return { ok: false, code: "CART_CHANGED", error: "Your cart or offer changed. Review your cart before ordering." };
+  }
+  const pricedItems = cart.items.flatMap((item) => orderLines(item));
 
   for (const item of cart.items) {
     if (!item.resellerProfileId || !item.isAvailable) {
@@ -144,9 +152,18 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
           data: orderData,
         });
 
+        // Stock, order and offer redemption commit together. A competing checkout must roll back.
+        if (cart.spinVariantId) {
+          const claim = await tx.christmasSpin.updateMany({
+            where: { userId, variantId: cart.spinVariantId, orderId: null },
+            data: { orderId: order.id },
+          });
+          if (claim.count !== 1) throw new Error("This offer was already used. Please review your cart.");
+        }
+
         // 4. Batch-create OrderItems with snapshotting in a single roundtrip
         await tx.orderItem.createMany({
-          data: cart.items.map((item) => ({
+          data: pricedItems.map((item) => ({
             orderId: order.id,
             variantId: item.variantId,
             resellerProfileId: item.resellerProfileId,
@@ -194,7 +211,7 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
           toEmail: recipientEmail,
           customerName,
           orderNumber: result.orderNumber,
-          items: cart.items.map((i) => ({
+          items: pricedItems.map((i) => ({
             title: i.title,
             quantity: i.quantity,
             unitPriceCents: i.unitPriceCents,
