@@ -76,8 +76,13 @@ function SignupForm() {
       </CardHeader>
 
       <CardContent className="pt-4">
-        {/* Google Sign Up Option */}
-        <div className="mb-4">
+        {/* Instant Email Code Sign Up Option */}
+        <div className="mb-4 space-y-2.5">
+          <Link href={`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`} className="block w-full">
+            <Button type="button" variant="primary" className="w-full py-2.5 text-sm bg-navy-900 text-white hover:bg-navy-800">
+              Continue Instantly with 6-Digit Email Code
+            </Button>
+          </Link>
           <GoogleSignInButton
             callbackUrl={callbackUrl}
             text="Sign up with Google"

@@ -3,6 +3,7 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import GoogleProvider from "next-auth/providers/google";
 import bcrypt from "bcryptjs";
 import { prisma } from "./prisma";
+import { verifyOtpProof } from "./email-otp";
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || "";
@@ -73,6 +74,45 @@ export const authOptions: NextAuthOptions = {
 
         const valid = await bcrypt.compare(credentials.password, user.passwordHash);
         if (!valid) return null;
+
+        return {
+          id: user.id,
+          email: user.email,
+          name: user.name ?? undefined,
+          role: user.role,
+        };
+      },
+    }),
+    CredentialsProvider({
+      id: "email-otp",
+      name: "Email Verification Code",
+      credentials: {
+        email: { label: "Email", type: "email" },
+        proof: { label: "Proof", type: "text" },
+      },
+      async authorize(credentials) {
+        if (!credentials?.email || !credentials?.proof) return null;
+        const inputEmail = credentials.email.trim().toLowerCase();
+        if (!verifyOtpProof(inputEmail, credentials.proof)) return null;
+
+        let user = await prisma.user.findUnique({ where: { email: inputEmail } });
+        if (!user) {
+          user = await prisma.user.create({
+            data: {
+              email: inputEmail,
+              name: inputEmail.split("@")[0],
+              emailVerified: new Date(),
+              role: "CUSTOMER",
+            },
+          });
+        } else if (user.deletedAt) {
+          return null;
+        } else if (!user.emailVerified) {
+          user = await prisma.user.update({
+            where: { id: user.id },
+            data: { emailVerified: new Date() },
+          });
+        }
 
         return {
           id: user.id,

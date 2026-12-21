@@ -775,3 +775,48 @@ async function deliverEmail({ to, subject, html }: { to: string; subject: string
   console.log(`======================================================\n`);
   return { ok: false, error: "SMTP is not configured (missing SMTP_HOST, SMTP_USER, or SMTP_PASS)." };
 }
+
+/**
+ * Send a 6-digit login verification code for passwordless Email OTP sign-in.
+ */
+export async function sendLoginOtpEmail({
+  toEmail,
+  otp,
+}: {
+  toEmail: string;
+  otp: string;
+}): Promise<EmailDeliveryResult> {
+  const subject = `${otp} is your Cartygo sign-in code`;
+  const html = `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>${subject}</title>
+      </head>
+      <body style="margin: 0; padding: 0; background-color: #F8FAFC; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+        <div style="max-width: 520px; margin: 28px auto; background: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #E2E8F0; box-shadow: 0 4px 20px rgba(0,0,0,0.05);">
+          <div style="background: #0B101D; padding: 24px 32px; text-align: center; border-bottom: 3px solid #E8A33D;">
+            <div style="font-size: 24px; font-weight: 900; letter-spacing: 1px; color: #ffffff;">CARTYGO</div>
+            <div style="color: #E8A33D; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; margin-top: 4px; font-weight: 700;">Account Sign-In Verification</div>
+          </div>
+          <div style="padding: 32px; text-align: center;">
+            <h1 style="margin: 0; font-size: 20px; font-weight: 800; color: #0F172A;">Your Sign-In Code</h1>
+            <p style="margin: 10px 0 22px 0; color: #475569; font-size: 14px; line-height: 1.5;">
+              Enter the 6-digit verification code below on Cartygo to sign in to your account.
+            </p>
+            <div style="display: inline-block; background: #F8FAFC; border: 2px solid #0F172A; border-radius: 12px; padding: 14px 28px; font-family: monospace; font-size: 32px; font-weight: 900; letter-spacing: 8px; color: #0F172A;">
+              ${otp}
+            </div>
+            <p style="margin: 20px 0 0 0; color: #64748B; font-size: 12px;">
+              This code expires in <strong>10 minutes</strong>. If you didn&apos;t request this code, you can safely ignore this email.
+            </p>
+          </div>
+        </div>
+      </body>
+    </html>
+  `;
+
+  return deliverEmail({ to: toEmail, subject, html });
+}
