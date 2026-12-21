@@ -91,6 +91,16 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
     return { ok: false, error: "Your shopping cart is empty.", code: "EMPTY_CART" };
   }
 
+  for (const item of cart.items) {
+    if (!item.resellerProfileId || !item.isAvailable) {
+      return {
+        ok: false,
+        error: `"${item.title}" is no longer available from a verified reseller.`,
+        code: "ITEM_UNAVAILABLE",
+      };
+    }
+  }
+
   // Generate unique human-friendly order number
   const randNum = Math.floor(10000 + Math.random() * 90000);
   const orderNumber = `CTG-${new Date().getFullYear()}-${randNum}`;
@@ -101,79 +111,60 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
   );
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
-      // 2. Validate and atomically reserve stock for each variant with sellable checks
-      for (const item of cart.items) {
-        const variant = await tx.productVariant.findUnique({
-          where: { id: item.variantId },
-          include: {
-            inventory: true,
-            product: { include: { resellerProfile: true } },
+    const result = await prisma.$transaction(
+      async (tx) => {
+        // 2. Atomically reserve stock for each variant (availability already validated in batched getCart query)
+        for (const item of cart.items) {
+          const updateRes = await tx.inventory.updateMany({
+            where: {
+              variantId: item.variantId,
+              available: { gte: item.quantity },
+            },
+            data: {
+              available: { decrement: item.quantity },
+              reserved: { increment: item.quantity },
+            },
+          });
+
+          if (updateRes.count === 0) {
+            throw new Error(`Insufficient stock for "${item.title}". Only ${item.availableStock} available.`);
+          }
+        }
+
+        // Security fix: CARD and COD both start at PENDING_PAYMENT until payment confirmation
+        const initialStatus: OrderStatus = "PENDING_PAYMENT";
+
+        // 3. Create Order
+        const orderData: any = {
+          orderNumber,
+          userId,
+          status: initialStatus,
+          subtotalCents: cart.subtotalCents,
+          shippingCents: cart.shippingCents,
+          taxCents: cart.taxCents,
+          totalCents: cart.totalCents,
+          currency: "INR",
+          paymentMethod: data.paymentMethod,
+          shippingAddress: {
+            customerName,
+            ...(recipientEmail ? { email: recipientEmail } : {}),
+            line1: data.line1,
+            line2: data.line2,
+            city: data.city,
+            state: data.state,
+            postalCode: data.postalCode,
+            country: data.country,
+            phone: data.phone,
           },
+        };
+
+        const order = await tx.order.create({
+          data: orderData,
         });
 
-        if (!variant) {
-          throw new Error(`Product variant for "${item.title}" not found.`);
-        }
-
-        if (variant.product.status !== "APPROVED" || variant.product.resellerProfile?.status !== "APPROVED") {
-          throw new Error(`"${item.title}" is no longer available from a verified reseller.`);
-        }
-
-        // Atomic concurrent reservation: checks and decrements in single query
-        const updateRes = await tx.inventory.updateMany({
-          where: {
-            variantId: item.variantId,
-            available: { gte: item.quantity },
-          },
-          data: {
-            available: { decrement: item.quantity },
-            reserved: { increment: item.quantity },
-          },
-        });
-
-        if (updateRes.count === 0) {
-          throw new Error(`Insufficient stock for "${item.title}". Only ${variant.inventory?.available ?? 0} available.`);
-        }
-      }
-
-      // Security fix: CARD and COD both start at PENDING_PAYMENT until payment confirmation
-      const initialStatus: OrderStatus = "PENDING_PAYMENT";
-
-      // 3. Create Order
-      const orderData: any = {
-        orderNumber,
-        userId,
-        status: initialStatus,
-        subtotalCents: cart.subtotalCents,
-        shippingCents: cart.shippingCents,
-        taxCents: cart.taxCents,
-        totalCents: cart.totalCents,
-        currency: "INR",
-        paymentMethod: data.paymentMethod,
-        shippingAddress: {
-          customerName,
-          ...(recipientEmail ? { email: recipientEmail } : {}),
-          line1: data.line1,
-          line2: data.line2,
-          city: data.city,
-          state: data.state,
-          postalCode: data.postalCode,
-          country: data.country,
-          phone: data.phone,
-        },
-      };
-
-      const order = await tx.order.create({
-        data: orderData,
-      });
-
-      // 4. Create OrderItems with snapshotting
-      for (const item of cart.items) {
-        const commissionCentsSnap = Math.round(item.lineTotalCents * 0.15); // 15% platform commission
-
-        await tx.orderItem.create({
-          data: {
+        // 4. Batch-create OrderItems with snapshotting in a single roundtrip
+        await tx.orderItem.createMany({
+          data: cart.items.map((item) => ({
             orderId: order.id,
             variantId: item.variantId,
             resellerProfileId: item.resellerProfileId,
@@ -181,35 +172,35 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
             skuSnapshot: item.sku,
             unitPriceCentsSnap: item.unitPriceCents,
             quantity: item.quantity,
-            commissionCentsSnap,
+            commissionCentsSnap: Math.round(item.lineTotalCents * 0.15), // 15% platform commission
+          })),
+        });
+
+        // 5. Clear the user's cart
+        if (cart.id) {
+          await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
+        }
+
+        // 6. Record Audit Log
+        await tx.auditLog.create({
+          data: {
+            actorUserId: userId,
+            action: "order.create",
+            entityType: "Order",
+            entityId: order.id,
+            afterJson: {
+              orderNumber: order.orderNumber,
+              totalCents: order.totalCents,
+              paymentMethod: data.paymentMethod,
+              status: initialStatus,
+            },
           },
         });
-      }
 
-      // 5. Clear the user's cart
-      const userCart = await tx.cart.findUnique({ where: { userId } });
-      if (userCart) {
-        await tx.cartItem.deleteMany({ where: { cartId: userCart.id } });
-      }
-
-      // 6. Record Audit Log
-      await tx.auditLog.create({
-        data: {
-          actorUserId: userId,
-          action: "order.create",
-          entityType: "Order",
-          entityId: order.id,
-          afterJson: {
-            orderNumber: order.orderNumber,
-            totalCents: order.totalCents,
-            paymentMethod: data.paymentMethod,
-            status: initialStatus,
-          },
-        },
-      });
-
-      return { order, orderNumber: order.orderNumber };
-    });
+        return { order, orderNumber: order.orderNumber };
+      },
+      { maxWait: 10000, timeout: 25000 }
+    );
 
     // 7. Dispatch Order Confirmation Email (awaited so serverless/requests complete delivery)
     let emailSent = false;
