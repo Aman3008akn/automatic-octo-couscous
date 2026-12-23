@@ -21,7 +21,7 @@ export default async function HomePage() {
   const dropProducts = popularProducts.slice(0, 8);
 
   return (
-    <div className="min-h-screen bg-[#fffcf6] flex flex-col">
+    <div className="store-home min-h-screen bg-[#fffcf6] flex flex-col">
       <main className="mx-auto w-full max-w-[1360px] px-3 py-4 sm:px-6 sm:py-6 lg:px-10 flex-1 space-y-10 sm:space-y-14">
         <ChristmasShop />
         <CartygoDrop products={dropProducts} />

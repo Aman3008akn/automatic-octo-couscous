@@ -8,13 +8,12 @@ import { midnightRideAudio } from "@/lib/midnight-ride-audio";
 import {
   FAIRY_TWINKLE_EVENT,
   MIDNIGHT_PLAY_EVENT,
-  midnightRideController,
+  setRideActive,
 } from "@/lib/midnight-ride-controller";
 
 type RidePhase = "day" | "chime" | "night-in" | "ride" | "greeting" | "fade-out";
 
 const STOREFRONT_ALLOWED_PREFIXES = ["/", "/search", "/products"];
-const GLOBAL_OWNER_ID = "cartygo-global-midnight-ride";
 
 function isEligiblePath(pathname: string): boolean {
   if (pathname === "/") return true;
@@ -248,8 +247,6 @@ export function MidnightRideGlobal() {
   const rafRef = useRef<number | null>(null);
   const elapsedRef = useRef<number>(0);
   const lastFrameRef = useRef<number>(0);
-  const isAutoRunRef = useRef<boolean>(false);
-  const visibleSinceRef = useRef<number | null>(null);
   const sleighPosRef = useRef<{ xPct: number; yPct: number }>({ xPct: -18, yPct: 64 });
 
   const [phase, setPhase] = useState<RidePhase>("day");
@@ -281,10 +278,8 @@ export function MidnightRideGlobal() {
     setIsPaused(false);
     elapsedRef.current = 0;
     syncHtmlNightAttr(false);
-    midnightRideController.markFinished(GLOBAL_OWNER_ID, isAutoRunRef.current);
-    isAutoRunRef.current = false;
-    if (isReducedMotion) midnightRideController.setSceneNightActive(false);
-  }, [isReducedMotion, stopLoop, syncHtmlNightAttr]);
+    setRideActive(false);
+  }, [stopLoop, syncHtmlNightAttr]);
 
   const tick = useCallback(
     (now: number) => {
@@ -305,7 +300,7 @@ export function MidnightRideGlobal() {
       } else if (next < MIDNIGHT_TIMING.nightInEndMs) {
         if (prev < MIDNIGHT_TIMING.daylightEndMs) {
           syncHtmlNightAttr(true);
-          midnightRideController.setSceneNightActive(true);
+          setRideActive(true);
         }
         setPhase("night-in");
       } else if (next < MIDNIGHT_TIMING.rideEndMs) {
@@ -336,24 +331,15 @@ export function MidnightRideGlobal() {
   );
 
   const startRide = useCallback(
-    (isAuto: boolean) => {
+    () => {
       if (!ENABLE_MIDNIGHT_RIDE || !eligible) return;
 
       if (isReducedMotion) {
-        if (!isAuto) {
-          const next = !stillNight;
-          setStillNight(next);
-          syncHtmlNightAttr(next);
-          midnightRideController.setSceneNightActive(next);
-        }
+        const next = !stillNight;
+        setStillNight(next);
+        syncHtmlNightAttr(next);
+        setRideActive(next);
         return;
-      }
-
-      if (!midnightRideController.tryClaim(GLOBAL_OWNER_ID, !isAuto)) return;
-
-      isAutoRunRef.current = isAuto;
-      if (isAuto) {
-        midnightRideController.recordAutoRun();
       }
 
       stopLoop();
@@ -394,7 +380,7 @@ export function MidnightRideGlobal() {
     if (next && stillNight) {
       midnightRideAudio.playOpeningChime();
     } else if (next && phase === "day") {
-      startRide(false);
+      startRide();
     } else if (next && phase === "ride" && !isPaused) {
       midnightRideAudio.playRideScore();
     }
@@ -417,61 +403,11 @@ export function MidnightRideGlobal() {
     if (!eligible) return;
     const openScene = () => {
       dialog.current?.showModal();
-      startRide(false);
+      startRide();
     };
     window.addEventListener(MIDNIGHT_PLAY_EVENT, openScene);
     return () => window.removeEventListener(MIDNIGHT_PLAY_EVENT, openScene);
   }, [eligible, startRide]);
-
-  // Only the background version on catalogue pages can play automatically.
-  useEffect(() => {
-    if (isHome || !eligible || isReducedMotion) return;
-    visibleSinceRef.current = null;
-
-    const targetWaitMs = 15000 + Math.floor(Math.random() * 8000);
-    const visibleSet = new Set<Element>();
-
-    const obs = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) visibleSet.add(entry.target);
-          else visibleSet.delete(entry.target);
-        }
-        if (visibleSet.size > 0) {
-          if (visibleSinceRef.current === null) visibleSinceRef.current = Date.now();
-        } else {
-          visibleSinceRef.current = null;
-        }
-      },
-      { threshold: 0.2 }
-    );
-
-    const scanSections = () => {
-      document
-        .querySelectorAll('[data-midnight-section="true"]')
-        .forEach((el) => obs.observe(el));
-    };
-    scanSections();
-
-    const timer = setInterval(() => {
-      scanSections();
-      if (
-        visibleSinceRef.current !== null &&
-        !document.hidden &&
-        Date.now() - visibleSinceRef.current >= targetWaitMs
-      ) {
-        if (midnightRideController.canAutoPlay()) {
-          startRide(true);
-          visibleSinceRef.current = null;
-        }
-      }
-    }, 1500);
-
-    return () => {
-      obs.disconnect();
-      clearInterval(timer);
-    };
-  }, [isHome, eligible, isReducedMotion, pathname, startRide]);
 
   useEffect(() => {
     const onVisibility = () => {
@@ -483,7 +419,7 @@ export function MidnightRideGlobal() {
       stopLoop();
       midnightRideAudio.stopAll();
       syncHtmlNightAttr(false);
-      midnightRideController.release(GLOBAL_OWNER_ID);
+      setRideActive(false);
     };
   }, [stopLoop, syncHtmlNightAttr]);
 
@@ -612,7 +548,7 @@ export function MidnightRideGlobal() {
         {!(isHome && isReducedMotion) && (
           <button
             type="button"
-            onClick={() => startRide(false)}
+            onClick={startRide}
             className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 sm:px-2.5 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
               darkControls
                 ? "hover:bg-[#E8C580] hover:text-[#050D1D] text-[#E8C580]"

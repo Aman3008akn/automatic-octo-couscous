@@ -95,7 +95,7 @@ export function ProductCard({
     <div
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      className="group relative flex flex-col justify-between rounded-xl bg-white border border-line/80 hover:border-navy-400/80 shadow-[0_2px_8px_rgba(18,23,43,0.04)] hover:shadow-[0_12px_28px_rgba(18,23,43,0.08)] sm:hover:-translate-y-1 transition-all duration-300 overflow-hidden"
+      className="store-product group relative flex flex-col justify-between rounded-xl bg-white border border-line/80 hover:border-navy-400/80 shadow-[0_2px_8px_rgba(18,23,43,0.04)] hover:shadow-[0_12px_28px_rgba(18,23,43,0.08)] sm:hover:-translate-y-1 transition-all duration-300 overflow-hidden"
     >
       {/* Sculpted Plush Snow Crest along the top rim of the card */}
       <svg
@@ -133,7 +133,7 @@ export function ProductCard({
 
       <div>
         {/* Top Media Anchor */}
-        <Link href={`/products/${slug}`} className="relative block aspect-[4/3] sm:aspect-square w-full overflow-hidden bg-slate-50/50">
+        <Link href={`/products/${slug}`} className="store-photo relative block aspect-[4/3] sm:aspect-square w-full overflow-hidden bg-slate-50/50">
           <StorefrontImage
             src={currentImage}
             alt={title}

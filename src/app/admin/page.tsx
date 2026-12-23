@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { ForbiddenError, requireRole, UnauthorizedError } from "@/lib/authz";
+import { CONSOLE_ROLES } from "@/lib/account-navigation";
 import { prisma } from "@/lib/prisma";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
@@ -7,6 +10,14 @@ import { getSumitGautamActivityLogs } from "@/server/admin-audit";
 export const dynamic = "force-dynamic";
 
 export default async function AdminDashboardPage() {
+  try {
+    await requireRole(CONSOLE_ROLES);
+  } catch (error) {
+    if (error instanceof UnauthorizedError) redirect("/login?callbackUrl=/admin");
+    if (error instanceof ForbiddenError) redirect("/403");
+    throw error;
+  }
+
   let pendingCount = 0;
   let approvedCount = 0;
   let recentLogs: any[] = [];

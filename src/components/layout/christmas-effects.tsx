@@ -7,6 +7,7 @@ import {
   FAIRY_TWINKLE_EVENT,
   MIDNIGHT_ACTIVE_EVENT,
 } from "@/lib/midnight-ride-controller";
+import { useSnowfall } from "./snowfall-preference";
 import { MidnightRideGlobal } from "./midnight-ride-global";
 
 type FlyingGift = {
@@ -611,6 +612,7 @@ export function Snowfall({ global = false }: { global?: boolean }) {
  */
 export function ChristmasEffects() {
   const isHome = usePathname() === "/";
+  const { snow } = useSnowfall();
   const [hideDaySanta, setHideDaySanta] = useState(false);
 
   useEffect(() => {
@@ -626,7 +628,7 @@ export function ChristmasEffects() {
     <>
       {!isHome && (
         <>
-          <Snowfall global />
+          {snow && <Snowfall global />}
           <div className={`transition-opacity duration-[590ms] ${hideDaySanta ? "opacity-0" : "opacity-100"}`}>
             <PeekingSanta />
             <FlyingSantaSleigh />

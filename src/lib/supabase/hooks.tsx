@@ -1,154 +1,89 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import type { User } from "@supabase/supabase-js";
+import { getCurrentAccount } from "@/server/account";
 import { createClient } from "./client";
-import { User } from "@supabase/supabase-js";
 
-import { getCurrentUserRole } from "@/server/reseller-onboarding";
+type Account = Awaited<ReturnType<typeof getCurrentAccount>>;
 
-type SessionData = {
-  user: {
-    id: string;
-    email: string;
-    name?: string;
-    firstName?: string;
-    lastName?: string;
-    role?: string;
-  } | null;
-};
+function sessionUser(account: Account, browserUser: User | null) {
+  if (!account && !browserUser) return null;
 
-type SessionContextType = {
-  data: SessionData | null;
+  // Use Supabase display details only when they belong to the active server account.
+  const meta = !account || account.id === browserUser?.id ? browserUser?.user_metadata : null;
+  const email = account?.email ?? browserUser?.email ?? "";
+  const name: string = meta?.name || meta?.full_name ||
+    [meta?.first_name, meta?.last_name].filter(Boolean).join(" ") ||
+    account?.name || email.split("@")[0] || "Cartygo User";
+
+  return {
+    id: account?.id ?? browserUser!.id,
+    email,
+    name,
+    firstName: (meta?.first_name || name.split(" ")[0] || "") as string,
+    lastName: (meta?.last_name || name.split(" ").slice(1).join(" ") || "") as string,
+    role: account?.role,
+  };
+}
+
+type SessionState = {
+  data: { user: NonNullable<ReturnType<typeof sessionUser>> } | null;
   status: "loading" | "authenticated" | "unauthenticated";
 };
 
-const SessionContext = createContext<SessionContextType>({
-  data: null,
-  status: "loading",
+const initial: SessionState = { data: null, status: "loading" };
+const SessionContext = createContext<SessionState & { refresh: () => void }>({
+  ...initial, refresh: () => {},
 });
 
 export function SupabaseSessionProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = useState<SessionContextType>({
-    data: null,
-    status: "loading",
-  });
-  
-  const supabase = createClient();
+  const [session, setSession] = useState<SessionState>(initial);
+  const request = useRef(0);
+  const accountPage = usePathname() === "/account";
 
-  useEffect(() => {
-    let mounted = true;
+  const refresh = useCallback(async () => {
+    const current = ++request.current;
+    const [account, browserUser] = await Promise.all([
+      getCurrentAccount().catch(() => null),
+      createClient().auth.getSession().then(({ data }) => data.session?.user ?? null).catch(() => null),
+    ]);
+    if (current !== request.current) return;
 
-    async function loadUser() {
-      const { data: { session: currentSession } } = await supabase.auth.getSession();
-      
-      if (currentSession?.user) {
-        let role: string | undefined;
-        try {
-          const dbRole = await getCurrentUserRole();
-          if (dbRole) role = dbRole;
-        } catch {
-          // fallback to metadata or undefined
-        }
-
-        const meta = currentSession.user.user_metadata || {};
-        const fullName =
-          meta.name ||
-          meta.full_name ||
-          [meta.first_name, meta.last_name].filter(Boolean).join(" ") ||
-          currentSession.user.email?.split("@")[0] ||
-          "Cartygo User";
-        const firstName = meta.first_name || fullName.split(" ")[0] || "";
-        const lastName = meta.last_name || fullName.split(" ").slice(1).join(" ") || "";
-
-        const authData = {
-          user: {
-            id: currentSession.user.id,
-            email: currentSession.user.email!,
-            name: fullName,
-            firstName,
-            lastName,
-            role,
-          },
-        };
-        if (mounted) setSession({ data: authData, status: "authenticated" });
-      } else {
-        // Fallback check for NextAuth session (Google OAuth)
-        try {
-          const res = await fetch("/api/auth/session");
-          const nextAuth = await res.json();
-          if (nextAuth?.user?.email) {
-            const fullName = nextAuth.user.name || nextAuth.user.email.split("@")[0];
-            const firstName = fullName.split(" ")[0] || "";
-            const lastName = fullName.split(" ").slice(1).join(" ") || "";
-            const authData = {
-              user: {
-                id: nextAuth.user.id || nextAuth.user.uid || "google-user",
-                email: nextAuth.user.email,
-                name: fullName,
-                firstName,
-                lastName,
-                role: nextAuth.user.role || "CUSTOMER",
-              },
-            };
-            if (mounted) setSession({ data: authData, status: "authenticated" });
-            return;
-          }
-        } catch {}
-
-        if (mounted) setSession({ data: null, status: "unauthenticated" });
+    const user = sessionUser(account, browserUser);
+    setSession(previous => {
+      if (!user) return { data: null, status: "unauthenticated" };
+      const old = previous.data?.user;
+      // Keep form inputs and data fetches stable on an unchanged menu refresh.
+      if (old && old.id === user.id && old.role === user.role && old.email === user.email &&
+          old.name === user.name && old.firstName === user.firstName && old.lastName === user.lastName) {
+        return previous;
       }
-    }
-    
-    loadUser();
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, newSession) => {
-      // Initial mount is already handled by loadUser() above; skip duplicate INITIAL_SESSION lookup.
-      if (event === "INITIAL_SESSION") {
-        return;
-      }
-
-      if (newSession?.user) {
-        let role: string | undefined;
-        try {
-          const dbRole = await getCurrentUserRole();
-          if (dbRole) role = dbRole;
-        } catch {
-          // fallback
-        }
-
-        const meta = newSession.user.user_metadata || {};
-        const fullName =
-          meta.name ||
-          meta.full_name ||
-          [meta.first_name, meta.last_name].filter(Boolean).join(" ") ||
-          newSession.user.email?.split("@")[0] ||
-          "Cartygo User";
-        const firstName = meta.first_name || fullName.split(" ")[0] || "";
-        const lastName = meta.last_name || fullName.split(" ").slice(1).join(" ") || "";
-
-        const authData = {
-          user: {
-            id: newSession.user.id,
-            email: newSession.user.email!,
-            name: fullName,
-            firstName,
-            lastName,
-            role,
-          },
-        };
-        if (mounted) setSession({ data: authData, status: "authenticated" });
-      } else {
-        if (mounted) setSession({ data: null, status: "unauthenticated" });
-      }
+      return { data: { user }, status: "authenticated" };
     });
-
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
   }, []);
 
-  return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
+  useEffect(() => {
+    const { data: { subscription } } = createClient().auth.onAuthStateChange((event) => {
+      if (event === "INITIAL_SESSION") return;
+      // Let the auth client finish writing cookies before resolving the server session.
+      scheduleRefresh();
+    });
+    let timer: ReturnType<typeof setTimeout>;
+    function scheduleRefresh() {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 0);
+    }
+    scheduleRefresh();
+    return () => {
+      ++request.current;
+      clearTimeout(timer);
+      subscription.unsubscribe();
+    };
+  }, [refresh, accountPage]);
+
+  return <SessionContext.Provider value={{ ...session, refresh }}>{children}</SessionContext.Provider>;
 }
 
 export function useSession() {

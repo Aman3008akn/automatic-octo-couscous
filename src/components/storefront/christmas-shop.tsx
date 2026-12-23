@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useSnowfall } from "@/components/layout/snowfall-preference";
 import { ArrowRight, CirclePlay, Snowflake } from "lucide-react";
 import { Snowfall } from "@/components/layout/christmas-effects";
 import { ENABLE_MIDNIGHT_RIDE } from "@/lib/seasonal-theme";
@@ -34,15 +34,15 @@ function Holly() {
 }
 
 export function ChristmasShop() {
-  const [snow, setSnow] = useState(true);
+  const { snow, setSnow } = useSnowfall();
 
   return (
     <div className={styles.shop}>
       <section className={styles.hero} aria-labelledby="christmas-title">
         <picture>
-          <source media="(max-width: 639px)" srcSet="/images/christmas/christmas-eve-mobile.webp" />
+          <source media="(max-width: 639px)" srcSet="/images/christmas/christmas-morning-mobile.webp" />
           <img
-            src="/images/christmas/christmas-eve.webp"
+            src="/images/christmas/christmas-morning.webp"
             alt=""
             fetchPriority="high"
             className={styles.art}
@@ -88,9 +88,9 @@ export function ChristmasShop() {
           {storefrontCategories.map(([name, slug], index) => (
             <Link key={slug} href={`/search?categorySlug=${slug}#products`}>
               <span
+                aria-hidden="true"
                 className={styles.gift}
                 style={{ backgroundPosition: `${(index % 4) * 100 / 3}% ${index < 4 ? 0 : 100}%` }}
-                aria-hidden="true"
               />
               {name}
             </Link>

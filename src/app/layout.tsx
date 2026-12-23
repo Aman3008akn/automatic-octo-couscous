@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { SnowfallProvider } from "@/components/layout/snowfall-preference";
 import { Header } from "@/components/layout/header";
 import { SessionProvider } from "@/components/providers/session-provider";
 import { PwaLaunchAnimation } from "@/components/pwa/pwa-launch-animation";
@@ -40,22 +41,24 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-screen bg-paper text-ink font-body flex flex-col antialiased">
         <SessionProvider>
-          <PwaZoomLock />
-          <PwaLaunchAnimation />
-          <ChristmasEffects />
-          <Header />
-          <div className="relative z-10 flex-1">{children}</div>
-          <footer className="relative z-10 border-t border-line bg-paper py-8 text-center text-xs text-navy-400 transition-colors duration-[590ms]">
-            <div className="mx-auto max-w-7xl px-6 flex flex-col md:flex-row items-center justify-between gap-4">
-              <p>© {new Date().getFullYear()} Cartygo Marketplace Inc. All rights reserved.</p>
-              <div className="flex items-center gap-6 text-navy-600 font-medium">
-                <span>Authenticity Guaranteed</span>
-                <span>Verified Resellers Only</span>
-                <span>Protected Payments</span>
+          <SnowfallProvider>
+            <PwaZoomLock />
+            <PwaLaunchAnimation />
+            <ChristmasEffects />
+            <Header />
+            <div className="store-content relative z-10 flex-1">{children}</div>
+            <footer className="store-legal relative z-10 border-t border-line bg-paper py-8 text-center text-xs text-navy-400 transition-colors duration-[590ms]">
+              <div className="mx-auto max-w-7xl px-6 flex flex-col md:flex-row items-center justify-between gap-4">
+                <p>© {new Date().getFullYear()} Cartygo Marketplace Inc. All rights reserved.</p>
+                <div className="flex items-center gap-6 text-navy-600 font-medium">
+                  <span>Authenticity Guaranteed</span>
+                  <span>Verified Resellers Only</span>
+                  <span>Protected Payments</span>
+                </div>
               </div>
-            </div>
-          </footer>
-          <PwaBottomNav />
+            </footer>
+            <PwaBottomNav />
+          </SnowfallProvider>
         </SessionProvider>
       </body>
     </html>

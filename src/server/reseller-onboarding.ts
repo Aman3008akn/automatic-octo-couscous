@@ -28,18 +28,6 @@ export type ApplicationResult =
   | { ok: false; error: string; code?: string };
 
 /**
- * Get current user role from database.
- */
-export async function getCurrentUserRole(): Promise<string | null> {
-  try {
-    const session = await requireSession();
-    return session.user.role;
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Fetch profile and status for the current session user.
  * STRICT PRIVACY REQUIREMENT: Admin `internalNotes` are NEVER exposed to the reseller.
  * Only `rejectionReason` (if REJECTED) or public status fields are returned.

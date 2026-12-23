@@ -88,7 +88,7 @@ export default function ProductDetailClient({
   }
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <main className="store-details mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       {/* Breadcrumb nav */}
       <div className="mb-6 flex items-center gap-2 text-xs font-medium text-navy-600">
         <a href="/" className="hover:text-ink">Storefront</a>

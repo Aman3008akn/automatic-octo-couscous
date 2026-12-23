@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { accountNavigation } from "@/lib/account-navigation";
 import { useSession, signOut } from "@/lib/supabase/hooks";
 import {
   Package,
@@ -32,7 +33,6 @@ import {
   PhoneCall,
   ExternalLink,
   Info,
-  ShieldAlert,
   ArrowLeft,
   User as UserIcon,
 } from "lucide-react";
@@ -41,6 +41,8 @@ export default function AccountPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
   const user = session?.user;
+  const { executive, showSellerDashboard, showAdminConsole, sellerHref, sellerLabel } =
+    accountNavigation(user?.role);
 
   // Active drawer/modal state
   const [activeModal, setActiveModal] = useState<string | null>(null);
@@ -115,7 +117,7 @@ export default function AccountPage() {
                 Enjoy 14-Day Acceptance, Early Access to Drops & Verified Escrow Protection.
               </p>
 
-              <div className="pt-1.5 flex items-center gap-2">
+              <div className="pt-1.5 flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => setActiveModal("black")}
                   className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-navy-950 text-white text-xs font-black tracking-wider uppercase shadow-sm hover:bg-navy-900 active:scale-95 transition-all"
@@ -130,7 +132,7 @@ export default function AccountPage() {
                     ✓ Verified Reseller
                   </span>
                 )}
-                {(user?.role === "ADMIN" || user?.role === "SUPER_ADMIN") && (
+                {executive && (
                   <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
                     👑 Executive Admin
                   </span>
@@ -148,6 +150,29 @@ export default function AccountPage() {
             </div>
           </div>
         </div>
+
+        {user && (showAdminConsole || showSellerDashboard) && (
+          <nav aria-label="Management" className="flex flex-wrap gap-2.5 border-b border-slate-200 p-3.5">
+            {showSellerDashboard && (
+              <Link
+                href={sellerHref}
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-3 text-xs font-bold text-navy-900 hover:bg-amber-100"
+              >
+                <Store className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+                {sellerLabel}
+              </Link>
+            )}
+            {showAdminConsole && (
+              <Link
+                href="/admin"
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-navy-900 px-2.5 py-3 text-xs font-bold text-amber-400 hover:bg-navy-600"
+              >
+                <ShieldCheck className="h-5 w-5 shrink-0" aria-hidden="true" />
+                Admin Console
+              </Link>
+            )}
+          </nav>
+        )}
 
         {/* Guest prompt if not logged in */}
         {!user && status !== "loading" && (
@@ -378,51 +403,26 @@ export default function AccountPage() {
           </div>
         </div>
 
-        {/* 7. Earn with Cartygo Section (Matching Screenshot 1) */}
-        <div className="bg-white border-b border-slate-200">
-          <div className="px-4 pt-4 pb-1">
-            <h3 className="text-sm font-bold text-slate-900">Earn with Cartygo</h3>
-          </div>
-          <Link
-            href={
-              user?.role === "APPROVED_RESELLER"
-                ? "/reseller/dashboard"
-                : user?.role === "RESELLER_APPLICANT"
-                ? "/reseller/status"
-                : "/reseller"
-            }
-            className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50/70 text-left transition-colors"
-          >
-            <div className="flex items-center gap-3.5 text-slate-700">
-              <Store className="w-5 h-5 text-[#0066ff]" />
-              <div>
-                <span className="text-xs font-medium text-slate-900">
-                  {user?.role === "APPROVED_RESELLER"
-                    ? "Go to Seller Dashboard"
-                    : "Sell on Cartygo (Reseller Program)"}
-                </span>
-                <p className="text-[10px] text-emerald-700 font-semibold">Join verified sellers & distributors</p>
-              </div>
+        {status !== "loading" && !showSellerDashboard && (
+          <div className="bg-white border-b border-slate-200">
+            <div className="px-4 pt-4 pb-1">
+              <h3 className="text-sm font-bold text-slate-900">Earn with Cartygo</h3>
             </div>
-            <ChevronRight className="w-4 h-4 text-slate-400" />
-          </Link>
-
-          {(user?.role === "ADMIN" || user?.role === "SUPER_ADMIN") && (
             <Link
-              href="/admin"
-              className="w-full px-4 py-3.5 flex items-center justify-between bg-amber-50/40 hover:bg-amber-100/50 text-left transition-colors border-t border-amber-200/50"
+              href={sellerHref}
+              className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50/70 text-left transition-colors"
             >
-              <div className="flex items-center gap-3.5">
-                <ShieldAlert className="w-5 h-5 text-amber-600" />
+              <div className="flex items-center gap-3.5 text-slate-700">
+                <Store className="w-5 h-5 text-[#0066ff]" />
                 <div>
-                  <span className="text-xs font-bold text-navy-950">Cartygo Control Tower (Executive Admin)</span>
-                  <p className="text-[10px] text-amber-800">Review onboarding apps & audit logs</p>
+                  <span className="text-xs font-medium text-slate-900">{sellerLabel}</span>
+                  <p className="text-[10px] text-emerald-700 font-semibold">Join verified sellers & distributors</p>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-amber-600" />
+              <ChevronRight className="w-4 h-4 text-slate-400" />
             </Link>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* 8. Feedback & Information (Cartygo Terms, Policies & Licenses - Screenshot 1) */}
         <div className="bg-white border-b border-slate-200">

@@ -110,36 +110,41 @@ function LoginForm() {
     }
   }
 
-  async function handleEmailLogin(e: React.FormEvent) {
-    e.preventDefault();
+  async function loginWithPassword(address: string, secret: string) {
     setError(null);
     setLoading(true);
 
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    const email = address.trim().toLowerCase();
+    // The credentials provider verifies the password against the stored account
+    // and understands both spellings of the legacy internal login domain.
+    const databaseFirst = email.endsWith("@cartygo.admin") || email.endsWith("@cartigo.admin");
+    const signInWithDatabase = async () => {
+      const result = await signIn("credentials", { email, password: secret, redirect: false });
+      return !!result?.ok && !result.error;
+    };
 
-    if (!signInError) {
-      window.location.assign(callbackUrl);
-      return;
+    try {
+      if (databaseFirst && await signInWithDatabase()) {
+        window.location.assign(callbackUrl);
+        return;
+      }
+
+      const { error } = await supabase.auth.signInWithPassword({ email, password: secret });
+      if (!error || (!databaseFirst && await signInWithDatabase())) {
+        window.location.assign(callbackUrl);
+        return;
+      }
+      setError(error.message || "Invalid email or password. Please try again.");
+    } catch {
+      setError("Unable to sign in right now. Please try again.");
+    } finally {
+      setLoading(false);
     }
+  }
 
-    // Fallback to MongoDB CredentialsProvider via NextAuth
-    const nextAuthRes = await signIn("credentials", {
-      email: email.trim().toLowerCase(),
-      password,
-      redirect: false,
-    });
-
-    setLoading(false);
-
-    if (nextAuthRes && !nextAuthRes.error) {
-      window.location.assign(callbackUrl);
-      return;
-    }
-
-    setError(signInError.message || "Invalid email or password. Please try again.");
+  async function handleEmailLogin(e: React.FormEvent) {
+    e.preventDefault();
+    await loginWithPassword(email, password);
   }
 
   async function handleSendOtp(e: React.FormEvent) {
@@ -197,32 +202,7 @@ function LoginForm() {
     setLoginMethod("password");
     setEmail(demoEmail);
     setPassword(demoPass);
-    setLoading(true);
-    setError(null);
-
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email: demoEmail,
-      password: demoPass,
-    });
-
-    if (!signInError) {
-      window.location.assign(callbackUrl);
-      return;
-    }
-
-    const nextAuthRes = await signIn("credentials", {
-      email: demoEmail,
-      password: demoPass,
-      redirect: false,
-    });
-
-    setLoading(false);
-
-    if (nextAuthRes && !nextAuthRes.error) {
-      window.location.assign(callbackUrl);
-    } else {
-      setError(signInError.message || "Quick login failed.");
-    }
+    await loginWithPassword(demoEmail, demoPass);
   }
 
   return (

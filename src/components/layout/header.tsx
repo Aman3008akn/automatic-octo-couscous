@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useSession, signOut } from "@/lib/supabase/hooks";
 import { useEffect, useState, useRef } from "react";
+import { accountNavigation } from "@/lib/account-navigation";
 import { getHeaderSummary } from "@/server/cart";
 import { getSearchSuggestions } from "@/server/search";
 import { CART_UPDATED_EVENT, CART_LANDED_EVENT } from "@/lib/cart-events";
@@ -15,15 +16,15 @@ import { MIDNIGHT_PLAY_EVENT } from "@/lib/midnight-ride-controller";
 import { ENABLE_MIDNIGHT_RIDE } from "@/lib/seasonal-theme";
 import { WelcomeOffer } from "@/components/storefront/welcome-offer";
 import { SpinBanner } from "@/components/storefront/spin-banner";
-import { ChevronDown, CirclePlay, TreePine, MapPin, Menu, Search, ShoppingCart, Snowflake, Tag, UserRound } from "lucide-react";
+import { ChevronDown, CirclePlay, TreePine, MapPin, Menu, Package, Search, ShieldCheck, ShoppingCart, Snowflake, Store, Tag, UserRound } from "lucide-react";
 
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
-  const { data: session } = useSession();
+  const { data: session, status, refresh } = useSession();
 
   const [cartCount, setCartCount] = useState<number>(0);
-  const [isResellerVerified, setIsResellerVerified] = useState(false);
+  const [verifiedSellerId, setVerifiedSellerId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [suggestions, setSuggestions] = useState<{ title: string; slug: string; categoryName: string }[]>([]);
@@ -53,7 +54,7 @@ export function Header() {
   useEffect(() => {
     if (!sessionUserId) {
       setCartCount(0);
-      setIsResellerVerified(false);
+      setVerifiedSellerId(null);
       return;
     }
 
@@ -64,10 +65,12 @@ export function Header() {
         .then((res) => {
           if (cancelled) return;
           setCartCount(res.cartCount);
-          setIsResellerVerified(res.isResellerVerified);
+          setVerifiedSellerId(res.isResellerVerified ? sessionUserId : null);
         })
         .catch(() => {
-          if (!cancelled) setCartCount(0);
+          if (cancelled) return;
+          setCartCount(0);
+          setVerifiedSellerId(null);
         });
     };
 
@@ -87,7 +90,7 @@ export function Header() {
       cancelled = true;
       window.removeEventListener(CART_UPDATED_EVENT, handleCartUpdated);
     };
-  }, [sessionUserId]);
+  }, [sessionUserId, session?.user.role]);
 
   // Debounced autocomplete fetch on query change
   useEffect(() => {
@@ -145,27 +148,27 @@ export function Header() {
     }
   }
 
-  const role = (session?.user as { role?: string })?.role;
-  const isAdmin = ["MODERATOR", "SUPPORT", "FINANCE", "ADMIN", "SUPER_ADMIN"].includes(role ?? "");
-  const isReseller = role === "APPROVED_RESELLER" || isAdmin || isResellerVerified;
+  const { showAdminConsole, showSellerDashboard, sellerHref, sellerLabel } = accountNavigation(
+    session?.user.role, !!sessionUserId && verifiedSellerId === sessionUserId
+  );
 
   return (
-    <header className="sticky top-0 z-50 border-b border-[#e7dfcf] bg-[#fffdf8] text-[#123e33]">
+    <header className="store-header sticky top-0 z-50 border-b border-[#e7dfcf] bg-[#fffdf8] text-[#123e33]">
       {pathname.startsWith("/reseller") && <ActiveUsersBanner />}
-      <div className="bg-[#073c32] text-[#fff9ed]">
+      <div className="store-announcement bg-[#073c32] text-[#fff9ed]">
         <div className="mx-auto flex h-8 max-w-[1360px] items-center justify-center px-3 text-[11px] font-medium sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr] lg:h-9 lg:px-10 lg:text-xs">
           <span className="hidden items-center gap-1.5 md:flex">
             <MapPin size={14} className="text-[#f4cf86]" /> India (INR ₹)
           </span>
-          <div className="relative flex items-center gap-3">
+          <div className="relative flex items-center gap-2 sm:gap-3">
             <HeaderFairyLights />
             <Snowflake className="h-3.5 w-3.5 text-[#f4cf86]" aria-hidden="true" />
             <span>Free express shipping on orders over <strong className="text-[#ffdb8e]">₹999</strong></span>
             <Snowflake className="h-3.5 w-3.5 text-[#f4cf86]" aria-hidden="true" />
           </div>
           <div className="hidden items-center justify-end gap-3 md:flex">
-            <Link href={isReseller ? "/reseller/dashboard" : "/reseller"} className="hover:text-[#ffdb8e]">
-              {isReseller ? "Seller Dashboard" : "Sell on Cartygo"}
+            <Link href={sellerHref} className="hover:text-[#ffdb8e]">
+              {sellerLabel}
             </Link>
             <span className="h-3 border-r border-white/35" />
             <Link href="/orders" className="hover:text-[#ffdb8e]">Track Order</Link>
@@ -195,7 +198,7 @@ export function Header() {
           </Link>
 
           <div ref={searchRef} className="relative order-last min-w-0 w-full md:order-none md:max-w-[640px] md:flex-1">
-            <form onSubmit={handleSearchSubmit} role="search" className="flex items-center overflow-hidden rounded-full border border-[#d7d7ca] bg-white pl-1 pr-1 shadow-sm focus-within:border-[#175446] focus-within:ring-2 focus-within:ring-[#175446]/15">
+            <form onSubmit={handleSearchSubmit} role="search" className="text-[#123e33] flex items-center overflow-hidden rounded-full border border-[#d7d7ca] bg-white pl-1 pr-1 shadow-sm focus-within:border-[#175446] focus-within:ring-2 focus-within:ring-[#175446]/15">
               <select
                 aria-label="Search category"
                 value={selectedCategory}
@@ -231,7 +234,7 @@ export function Header() {
             )}
           </div>
 
-          <div ref={accountRef} className="relative flex shrink-0 items-center gap-3 text-[13px] font-semibold sm:gap-5 xl:gap-6">
+          <div ref={accountRef} className="store-tools relative flex shrink-0 items-center gap-3 text-[13px] font-semibold sm:gap-5 xl:gap-6">
             {pathname === "/" && <SpinBanner />}
             {showRide && (
               <button
@@ -248,7 +251,10 @@ export function Header() {
               type="button"
               aria-label="Account and orders"
               aria-expanded={accountMenuOpen}
-              onClick={() => setAccountMenuOpen(!accountMenuOpen)}
+              onClick={() => {
+                if (!accountMenuOpen) refresh();
+                setAccountMenuOpen(!accountMenuOpen);
+              }}
               className="flex h-9 items-center gap-1.5 hover:text-[#b41d2c]"
             >
               <UserRound size={21} />
@@ -256,37 +262,37 @@ export function Header() {
               <ChevronDown size={14} className="hidden lg:block" />
             </button>
             {accountMenuOpen && (
-              <div className="absolute top-full right-0 mt-2 w-56 rounded-card border border-line bg-white p-2 shadow-xl z-50 text-xs divide-y divide-line">
+              <div className="absolute top-full right-0 mt-2 max-h-[calc(100dvh-7rem)] overflow-y-auto text-[#123e33] w-60 rounded-card border border-line bg-white p-2 shadow-xl z-50 text-xs divide-y divide-line">
                 {pathname === "/" && <WelcomeOffer />}
-                <Link href={isReseller ? "/reseller/dashboard" : "/reseller"} onClick={() => setAccountMenuOpen(false)} className="block px-3 py-2 md:hidden">
-                  {isReseller ? "Seller Dashboard" : "Sell on Cartygo"}
-                </Link>
-                {session ? (
+                {!showSellerDashboard && status !== "loading" && (
+                  <Link href={sellerHref} onClick={() => setAccountMenuOpen(false)} className="block px-3 py-2 md:hidden">
+                    {sellerLabel}
+                  </Link>
+                )}
+                {status === "loading" ? (
+                  <p role="status" className="p-3 text-navy-600">Loading account…</p>
+                ) : session ? (
                   <>
                     <div className="p-2">
                       <p className="font-bold text-ink">{session.user?.name}</p>
                       <p className="text-navy-400 font-mono text-[11px] break-all">{session.user?.email}</p>
                     </div>
                     <div className="py-1">
-                      <Link href="/orders" onClick={() => setAccountMenuOpen(false)} className="block px-3 py-1.5 hover:bg-navy-50 font-medium text-ink">📦 My Orders</Link>
-                      {/* ONLY for retailers: My Dashboard */}
-                      {isReseller && (
-                        <Link
-                          href="/reseller/dashboard"
-                          onClick={() => setAccountMenuOpen(false)}
-                          className="flex items-center justify-between px-3 py-2 my-1 bg-amber-500/10 hover:bg-amber-500/20 text-navy-900 rounded font-bold transition-colors border border-amber-500/30"
-                        >
-                          <span className="flex items-center gap-1.5">
-                            <span>🏪</span>
-                            <span>Seller Dashboard</span>
-                          </span>
-                          <span className="rounded-full bg-amber-500 text-navy-900 text-[9px] font-extrabold px-2 py-0.5 uppercase tracking-wider">
-                            Retailer
-                          </span>
+                      <Link href="/account" onClick={() => setAccountMenuOpen(false)} className="flex items-center gap-2 px-3 py-2 hover:bg-navy-50 text-ink rounded">
+                        <UserRound size={16} aria-hidden="true" /> My Account
+                      </Link>
+                      <Link href="/orders" onClick={() => setAccountMenuOpen(false)} className="flex items-center gap-2 px-3 py-2 hover:bg-navy-50 text-ink rounded">
+                        <Package size={16} aria-hidden="true" /> My Orders
+                      </Link>
+                      {showSellerDashboard && (
+                        <Link href={sellerHref} onClick={() => setAccountMenuOpen(false)} className="flex items-center gap-2 px-3 py-2.5 my-1 bg-amber-500/10 hover:bg-amber-500/20 text-navy-900 rounded font-bold border border-amber-500/30">
+                          <Store size={16} aria-hidden="true" /> {sellerLabel}
                         </Link>
                       )}
-                      {isAdmin && (
-                        <Link href="/admin" onClick={() => setAccountMenuOpen(false)} className="block px-3 py-2 bg-navy-900 text-amber-400 hover:bg-navy-800 rounded font-bold border border-navy-700 my-1">⚙️ Admin Console →</Link>
+                      {showAdminConsole && (
+                        <Link href="/admin" onClick={() => setAccountMenuOpen(false)} className="flex items-center gap-2 px-3 py-2.5 bg-navy-900 text-amber-400 hover:bg-navy-600 rounded font-bold my-1">
+                          <ShieldCheck size={16} aria-hidden="true" /> Admin Console
+                        </Link>
                       )}
                     </div>
                     <div className="pt-1">

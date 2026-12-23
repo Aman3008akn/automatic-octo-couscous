@@ -363,6 +363,10 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    :is(.store-content, .store-header, .store-legal),
+    :is(.store-content, .store-header) * {
+      transition-duration: 0s !important;
+    }
     .xmas-snow-local,
     .xmas-snow-global,
     .xmas-flying-sleigh,

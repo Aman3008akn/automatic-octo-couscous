@@ -56,7 +56,7 @@ export default async function SearchResultsPage({ searchParams }: SearchPageProp
   }
 
   return (
-    <div className="min-h-screen bg-paper flex flex-col">
+    <div className="store-search min-h-screen bg-paper flex flex-col">
       <AutoScrollToProducts />
       <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8 flex-1">
         {/* Results Header */}

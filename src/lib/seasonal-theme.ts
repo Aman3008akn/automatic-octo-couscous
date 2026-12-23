@@ -4,11 +4,6 @@
  */
 export const ENABLE_MIDNIGHT_RIDE = true;
 
-/** Maximum automatic appearances allowed per browser session across all routes. */
-export const MIDNIGHT_RIDE_MAX_AUTO = 2;
-
-export const MIDNIGHT_RIDE_SESSION_KEY = "cartygo_midnight_ride_auto_v1";
-
 /** Exact 13-second scene timing landmarks (in milliseconds). */
 export const MIDNIGHT_TIMING = {
   totalMs: 13000,

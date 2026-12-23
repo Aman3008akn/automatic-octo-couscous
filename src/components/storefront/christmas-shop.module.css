@@ -13,6 +13,8 @@
 
 .shop {
   container-type: inline-size;
+  --script: #b11d2d;
+  --sparkle: #bf7a23;
   color: #103f33;
 }
 
@@ -22,8 +24,8 @@
   overflow: hidden;
   aspect-ratio: 2.8;
   border-radius: 20px;
-  background: #06392f;
-  color: #fff8e9;
+  background: #daeefa;
+  color: #073c32;
   box-shadow: 0 5px 14px #4c2a1110;
 }
 
@@ -45,7 +47,7 @@
   align-items: center;
   text-align: center;
   padding-top: 1cqw;
-  text-shadow: 0 3px 10px #00261e80;
+  text-shadow: 0 2px 8px #ffffffa6;
 }
 
 .message h1 {
@@ -58,13 +60,14 @@
   align-items: center;
   justify-content: center;
   gap: 1.7cqw;
-  color: #ffdc88;
+  color: var(--script);
   font: 400 7.6cqw/.78 "Great Vibes", cursive;
   letter-spacing: normal;
 }
 
 .script svg {
   width: 3.8cqw;
+  color: var(--sparkle);
   filter: drop-shadow(0 0 6px #ffc44c80);
   animation: glint 3s ease-in-out infinite alternate;
 }
@@ -83,7 +86,6 @@
 .message p {
   font-size: clamp(12px, 1.34cqw, 18px);
   margin: 1.1cqw 0 2cqw;
-  color: #fff9ef;
 }
 
 .actions,
@@ -108,6 +110,7 @@
 
 .primary {
   border-radius: 99px;
+  text-shadow: none;
   padding: 0 2.25cqw;
   background: #c3202e;
   color: white;
@@ -117,7 +120,7 @@
 
 .primary svg { width: 1.25em; }
 .primary:hover { background: #a61527; }
-.play:hover { color: #ffdc88; }
+.play:hover { color: var(--script); }
 .play svg { width: 1.55em; height: 1.55em; stroke-width: 1.6; }
 
 .snow {
@@ -130,6 +133,7 @@
   width: 38px;
   border-radius: 50%;
   border: 1px solid #ffffff80;
+  color: #fff8e9;
   background: #062b29aa;
   backdrop-filter: blur(4px);
 }
@@ -145,7 +149,7 @@
 }
 
 .gifts {
-  scroll-margin-top: 154px;
+  scroll-margin-top: 160px;
   padding-top: clamp(26px, 2.9cqw, 40px);
 }
 
@@ -190,7 +194,7 @@
   transition: transform .25s ease;
 }
 
-.categories a:hover { color: #b01e29; }
+.categories a:hover { color: var(--script); }
 .categories a:hover .gift,
 .categories a:focus-visible .gift { transform: translateY(-4px) scale(1.04); }
 
@@ -200,7 +204,7 @@
   .message { left: 0; width: 43%; }
   .actions { gap: 1.4cqw; }
   .message p { max-width: 94%; text-wrap: balance; margin: 1.7cqw 0; font-size: clamp(11px, 1.56cqw, 13px); }
-  .gifts { scroll-margin-top: 151px; }
+  .gifts { scroll-margin-top: 155px; }
 }
 
 @media (max-width: 900px) {
@@ -209,7 +213,7 @@
 }
 
 @media (max-width: 767px) {
-  .gifts { scroll-margin-top: 178px; }
+  .gifts { scroll-margin-top: 181px; }
 }
 
 @media (max-width: 639px) {
