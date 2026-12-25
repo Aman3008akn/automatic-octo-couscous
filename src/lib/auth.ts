@@ -4,6 +4,7 @@ import GoogleProvider from "next-auth/providers/google";
 import bcrypt from "bcryptjs";
 import { prisma } from "./prisma";
 import { verifyOtpProof } from "./email-otp";
+import { getPublicAppUrl, isLocalhostUrl, sanitizeRedirectUrl } from "./app-url";
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || "";
@@ -11,17 +12,15 @@ const NEXTAUTH_SECRET =
   process.env.NEXTAUTH_SECRET ||
   "cartigo-secret-dev-key-random-string-12345";
 
-const DEFAULT_AUTH_BASE_URL =
-  process.env.NEXTAUTH_URL ||
-  process.env.NEXT_PUBLIC_APP_URL ||
-  process.env.URL ||
-  (process.env.NODE_ENV === "production"
-    ? "https://cartygo.store"
-    : "http://localhost:3000");
+const DEFAULT_AUTH_BASE_URL = getPublicAppUrl();
 
-if (!process.env.NEXTAUTH_URL) {
+if (
+  !process.env.NEXTAUTH_URL ||
+  (process.env.NODE_ENV === "production" && isLocalhostUrl(process.env.NEXTAUTH_URL))
+) {
   process.env.NEXTAUTH_URL = DEFAULT_AUTH_BASE_URL;
 }
+process.env.AUTH_TRUST_HOST = "true";
 
 /**
  * Central auth config. Role lives on the User row (see prisma/schema.prisma).
@@ -124,6 +123,9 @@ export const authOptions: NextAuthOptions = {
     }),
   ],
   callbacks: {
+    async redirect({ url, baseUrl }) {
+      return sanitizeRedirectUrl(url, baseUrl);
+    },
     async signIn({ user, account }) {
       if (account?.provider === "google" && user.email) {
         const inputEmail = user.email.toLowerCase();

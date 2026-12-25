@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { getPublicAppUrl } from "./app-url";
 
 interface OrderItemEmailData {
   title: string;
@@ -148,7 +149,7 @@ function getFromEmail() {
 }
 
 function getAppUrl() {
-  return process.env.NEXTAUTH_URL || process.env.URL || "http://localhost:3000";
+  return getPublicAppUrl();
 }
 
 function formatINR(cents: number) {

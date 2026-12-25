@@ -95,8 +95,17 @@ export async function signOut(options?: { callbackUrl?: string }) {
   try {
     await supabase.auth.signOut();
   } catch {}
-  
-  // Also sign out from NextAuth
-  const target = options?.callbackUrl || "/";
-  window.location.href = `/api/auth/signout?callbackUrl=${encodeURIComponent(target)}`;
+
+  try {
+    await fetch("/api/v1/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+  } catch {}
+
+  const rawTarget = options?.callbackUrl || "/";
+  const safePath =
+    rawTarget.startsWith("/") && !rawTarget.startsWith("//") ? rawTarget : "/";
+  window.location.assign(new URL(safePath, window.location.origin).toString());
 }

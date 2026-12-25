@@ -30,12 +30,12 @@ export default function ForbiddenPage() {
             Sign In with Super Admin Account →
           </Link>
 
-          <Link
-            href="/api/auth/signout?callbackUrl=/"
+          <a
+            href="/api/v1/auth/logout?callbackUrl=/"
             className="block w-full rounded-card border border-danger/50 bg-danger/10 py-2.5 text-xs font-bold text-danger hover:bg-danger/20 transition-colors shadow-sm"
           >
             Force Sign Out (Clear Session) ⏏️
-          </Link>
+          </a>
 
           <Link
             href="/"
