@@ -25,6 +25,39 @@ interface SendOrderConfirmationParams {
   totalCents: number;
   paymentMethod: string;
   shippingAddress: OrderEmailAddress;
+  expectedDeliveryAt?: Date | string;
+}
+
+interface SendAfterSalesEmailParams {
+  toEmail: string;
+  customerName: string;
+  orderNumber: string;
+  type: "RETURN" | "REPLACEMENT";
+  status: "REQUESTED" | "APPROVED" | "REJECTED" | "COMPLETED";
+  reason: string;
+  adminNote?: string | null;
+}
+
+interface SendDeliveryDelayEmailParams {
+  customerEmail?: string | null;
+  customerName: string;
+  customerPhone?: string | null;
+  orderNumber: string;
+  ticketNumber: string;
+  expectedDeliveryAt: Date | string;
+  note?: string | null;
+}
+
+interface SendSupportTicketEmailParams {
+  toEmail: string;
+  recipientName: string;
+  ticketNumber: string;
+  category: string;
+  subjectLine: string;
+  message: string;
+  orderNumber?: string | null;
+  adminReply?: string | null;
+  status?: string;
 }
 
 interface SendOrderCancellationParams {
@@ -126,11 +159,76 @@ function formatINR(cents: number) {
   }).format(cents / 100);
 }
 
+export function resolveSupportDeskEmail() {
+  return (
+    process.env.SUPPORT_EMAIL?.trim() ||
+    process.env.SMTP_USER?.trim() ||
+    "admindesk@cartygo.com"
+  );
+}
+
+function renderCartygoEmailShell({
+  title,
+  bannerLabel,
+  accentColor,
+  bodyHtml,
+  footerNote,
+}: {
+  title: string;
+  bannerLabel: string;
+  accentColor: string;
+  bodyHtml: string;
+  footerNote?: string;
+}) {
+  return `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>${title}</title>
+      </head>
+      <body style="margin: 0; padding: 0; background-color: #F8FAFC; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+        <div style="max-width: 600px; margin: 24px auto; background: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #E2E8F0; box-shadow: 0 4px 20px rgba(0,0,0,0.05);">
+          <div style="background: #0B101D; padding: 26px 32px; text-align: center; border-bottom: 3px solid ${accentColor};">
+            <div style="font-size: 26px; font-weight: 900; letter-spacing: 1px; color: #ffffff;">CARTYGO</div>
+            <div style="color: ${accentColor}; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; margin-top: 4px; font-weight: 700;">${bannerLabel}</div>
+          </div>
+          <div style="padding: 32px;">
+            ${bodyHtml}
+          </div>
+          <div style="background: #F1F5F9; padding: 18px 32px; border-top: 1px solid #E2E8F0; text-align: center; font-size: 11px; color: #64748B; line-height: 1.5;">
+            ${footerNote || "Customer Care: admindesk@cartygo.com • +91 8826817677 / +91 8840108332"}<br />
+            © ${new Date().getFullYear()} Cartygo Marketplace Inc. All rights reserved.
+          </div>
+        </div>
+      </body>
+    </html>
+  `;
+}
+
 /**
  * 1. Send Order Confirmation Email
  */
 export async function sendOrderConfirmationEmail(params: SendOrderConfirmationParams) {
-  const { toEmail, customerName, orderNumber, items, totalCents, paymentMethod, shippingAddress } = params;
+  const {
+    toEmail,
+    customerName,
+    orderNumber,
+    items,
+    totalCents,
+    paymentMethod,
+    shippingAddress,
+    expectedDeliveryAt,
+  } = params;
+
+  const expectedDateText = expectedDeliveryAt
+    ? new Date(expectedDeliveryAt).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : "within 7 days";
 
   const subject = `Order Confirmed: #${orderNumber} — Cartygo`;
 
@@ -229,6 +327,18 @@ export async function sendOrderConfirmationEmail(params: SendOrderConfirmationPa
             </div>
           </div>
 
+          <!-- Cartygo Service Promises -->
+          <div style="margin: 0 32px 24px 32px; background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 12px; padding: 16px;">
+            <div style="font-size: 12px; font-weight: 800; color: #92400E; margin-bottom: 8px; text-transform: uppercase;">Cartygo Delivery &amp; Buyer Guarantees</div>
+            <ul style="margin: 0; padding-left: 18px; font-size: 12px; color: #78350F; line-height: 1.7;">
+              <li><strong>Delivery within 7 Days:</strong> Expected delivery by <strong>${expectedDateText}</strong>.</li>
+              <li><strong>Mandatory Quality Check:</strong> Every product undergoes quality inspection before dispatch &amp; delivery.</li>
+              <li><strong>1-Hour Cancellation Window:</strong> Cancel within 1 hour of ordering from My Orders (disabled after 1 hour).</li>
+              <li><strong>72-Hour Return &amp; Replacement:</strong> Request replacement or return within 72 hours of delivery.</li>
+              <li><strong>Delay &amp; Customer Care:</strong> If delivery is delayed, notify us anytime via <a href="${getAppUrl()}/orders/${orderNumber}" style="color: #92400E; font-weight: 700;">Track Order</a> or <a href="${getAppUrl()}/support" style="color: #92400E; font-weight: 700;">Customer Care</a>.</li>
+            </ul>
+          </div>
+
           <!-- CTA Button -->
           <div style="text-align: center; padding: 0 32px 32px 32px;">
             <a href="${getAppUrl()}/orders?placed=${orderNumber}" style="display: inline-block; background: #0B101D; color: #E8A33D; text-decoration: none; padding: 14px 28px; border-radius: 10px; font-weight: 800; font-size: 14px; letter-spacing: 0.5px;">
@@ -238,8 +348,8 @@ export async function sendOrderConfirmationEmail(params: SendOrderConfirmationPa
 
           <!-- Footer Trust Guarantee -->
           <div style="background: #F1F5F9; padding: 20px 32px; border-top: 1px solid #E2E8F0; text-align: center; font-size: 12px; color: #64748B;">
-            <div style="font-weight: 700; color: #0F172A; margin-bottom: 4px;">🛡️ Cartygo Escrow & Buyer Protection</div>
-            Your funds are held in secure escrow until you receive and verify your package.
+            <div style="font-weight: 700; color: #0F172A; margin-bottom: 4px;">🛡️ Cartygo Quality Check &amp; Buyer Protection</div>
+            Need help or delivery delayed? Contact Customer Care at admindesk@cartygo.com or +91 8826817677 / +91 8840108332.
             <div style="margin-top: 12px; font-size: 11px; color: #94A3B8;">
               © ${new Date().getFullYear()} Cartygo Marketplace Inc. All rights reserved.
             </div>
@@ -317,7 +427,7 @@ export async function sendOrderCancellationEmail(params: SendOrderCancellationPa
 
           <!-- Footer -->
           <div style="background: #F1F5F9; padding: 20px 32px; border-top: 1px solid #E2E8F0; text-align: center; font-size: 11px; color: #94A3B8;">
-            Need help with your cancellation? Contact Cartygo support at support@cartygo.com.<br />
+            Need help with your cancellation? Contact Cartygo Customer Care at admindesk@cartygo.com or +91 8826817677 / +91 8840108332.<br />
             © ${new Date().getFullYear()} Cartygo Marketplace Inc.
           </div>
 
@@ -629,7 +739,7 @@ export async function sendResellerRejectionEmail(params: SendResellerDecisionEma
             </div>
 
             <div style="text-align: center; margin-top: 24px;">
-              <a href="mailto:support@cartygo.com?subject=Appeal%20Reseller%20Application%20-%20${encodeURIComponent(businessName)}" style="display: inline-block; background: #0B101D; color: #ffffff; text-decoration: none; padding: 13px 26px; border-radius: 8px; font-weight: 700; font-size: 13px;">
+              <a href="mailto:admindesk@cartygo.com?subject=Appeal%20Reseller%20Application%20-%20${encodeURIComponent(businessName)}" style="display: inline-block; background: #0B101D; color: #ffffff; text-decoration: none; padding: 13px 26px; border-radius: 8px; font-weight: 700; font-size: 13px;">
                 CONTACT MERCHANT SUPPORT
               </a>
             </div>
@@ -699,7 +809,7 @@ export async function sendResellerInfoRequestedEmail(params: SendResellerDecisio
             }
 
             <div style="text-align: center; margin-top: 24px;">
-              <a href="${getAppUrl()}/reseller/onboarding" style="display: inline-block; background: #0B101D; color: #F59E0B; text-decoration: none; padding: 13px 26px; border-radius: 8px; font-weight: 800; font-size: 13px; border: 1px solid #F59E0B;">
+              <a href="${getAppUrl()}/reseller/apply" style="display: inline-block; background: #0B101D; color: #F59E0B; text-decoration: none; padding: 13px 26px; border-radius: 8px; font-weight: 800; font-size: 13px; border: 1px solid #F59E0B;">
                 UPDATE RETAILER APPLICATION →
               </a>
             </div>
@@ -819,4 +929,191 @@ export async function sendLoginOtpEmail({
   `;
 
   return deliverEmail({ to: toEmail, subject, html });
+}
+
+/**
+ * 7. Send 72-Hour Return or Replacement Request Confirmation / Decision Email
+ */
+export async function sendAfterSalesNotificationEmail(
+  params: SendAfterSalesEmailParams
+): Promise<EmailDeliveryResult> {
+  const { toEmail, customerName, orderNumber, type, status, reason, adminNote } =
+    params;
+  const label = type === "REPLACEMENT" ? "Replacement" : "Return";
+  const statusLabel = status.replace(/_/g, " ");
+  const subject = `${label} Request ${statusLabel}: #${orderNumber} — Cartygo`;
+  const accentColor =
+    status === "APPROVED" || status === "COMPLETED"
+      ? "#10B981"
+      : status === "REJECTED"
+      ? "#EF4444"
+      : "#E8A33D";
+
+  const bodyHtml = `
+    <h2 style="margin: 0 0 10px 0; font-size: 20px; font-weight: 800; color: #0F172A;">
+      ${label} Request ${statusLabel}
+    </h2>
+    <p style="margin: 0 0 18px 0; font-size: 14px; color: #475569; line-height: 1.6;">
+      Hi ${customerName}, your <strong>${label.toLowerCase()}</strong> request for order <strong>#${orderNumber}</strong> (submitted under our 72-hour post-delivery policy) is currently marked <strong>${statusLabel}</strong>.
+    </p>
+    <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 14px; margin-bottom: 16px; font-size: 13px; color: #334155;">
+      <strong>Reason:</strong> ${reason}
+      ${adminNote ? `<br /><br /><strong>Customer Care Update:</strong> ${adminNote}` : ""}
+    </div>
+    <div style="text-align: center; margin-top: 22px;">
+      <a href="${getAppUrl()}/orders/${orderNumber}" style="display: inline-block; background: #0B101D; color: #E8A33D; text-decoration: none; padding: 12px 26px; border-radius: 8px; font-weight: 800; font-size: 13px;">
+        VIEW ORDER &amp; REQUEST STATUS
+      </a>
+    </div>
+  `;
+
+  return deliverEmail({
+    to: toEmail,
+    subject,
+    html: renderCartygoEmailShell({
+      title: subject,
+      bannerLabel: `72-Hour ${label} Support`,
+      accentColor,
+      bodyHtml,
+    }),
+  });
+}
+
+/**
+ * 8. Notify Cartygo Customer Care & Acknowledge Customer on Delivery Delay Report
+ */
+export async function sendDeliveryDelayAlertEmail(
+  params: SendDeliveryDelayEmailParams
+): Promise<EmailDeliveryResult> {
+  const {
+    customerEmail,
+    customerName,
+    customerPhone,
+    orderNumber,
+    ticketNumber,
+    expectedDeliveryAt,
+    note,
+  } = params;
+
+  const expectedDateText = new Date(expectedDeliveryAt).toLocaleDateString(
+    "en-IN",
+    { day: "numeric", month: "short", year: "numeric" }
+  );
+  const supportEmail = resolveSupportDeskEmail();
+
+  const deskSubject = `URGENT Delivery Delay Reported: #${orderNumber} (${ticketNumber})`;
+  const deskHtml = renderCartygoEmailShell({
+    title: deskSubject,
+    bannerLabel: "Delivery Delay Alert",
+    accentColor: "#EF4444",
+    bodyHtml: `
+      <h2 style="margin: 0 0 10px 0; font-size: 18px; font-weight: 800; color: #991B1B;">
+        Customer Reported Delivery Delay for #${orderNumber}
+      </h2>
+      <div style="background: #FEF2F2; border: 1px solid #FECACA; border-radius: 10px; padding: 14px; font-size: 13px; color: #7F1D1D; line-height: 1.6; margin-bottom: 18px;">
+        <strong>Ticket ID:</strong> ${ticketNumber}<br />
+        <strong>Customer:</strong> ${customerName} (${customerEmail || "No email"} / ${customerPhone || "No phone"})<br />
+        <strong>7-Day Promised Date:</strong> ${expectedDateText}<br />
+        <strong>Customer Note:</strong> ${note || "Delivery taking longer than 7 days — please prioritize."}
+      </div>
+      <div style="text-align: center;">
+        <a href="${getAppUrl()}/admin/support" style="display: inline-block; background: #0B101D; color: #E8A33D; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 800; font-size: 13px;">
+          OPEN ADMIN SUPPORT DESK →
+        </a>
+      </div>
+    `,
+  });
+
+  const deskRes = await deliverEmail({
+    to: supportEmail,
+    subject: deskSubject,
+    html: deskHtml,
+  });
+
+  if (customerEmail && isDeliverableEmail(customerEmail)) {
+    const custSubject = `Delivery Delay Escalated (#${orderNumber}) — Ticket ${ticketNumber}`;
+    await deliverEmail({
+      to: customerEmail,
+      subject: custSubject,
+      html: renderCartygoEmailShell({
+        title: custSubject,
+        bannerLabel: "Customer Care Escalation",
+        accentColor: "#F59E0B",
+        bodyHtml: `
+          <h2 style="margin: 0 0 10px 0; font-size: 18px; font-weight: 800; color: #0F172A;">
+            We Received Your Delivery Delay Report
+          </h2>
+          <p style="margin: 0 0 16px 0; font-size: 14px; color: #475569; line-height: 1.6;">
+            Hi ${customerName}, thank you for notifying us about order <strong>#${orderNumber}</strong>. Our logistics &amp; customer care desk (Ticket <strong>${ticketNumber}</strong>) has escalated your shipment on priority.
+          </p>
+          <div style="text-align: center;">
+            <a href="${getAppUrl()}/support" style="display: inline-block; background: #0B101D; color: #E8A33D; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 800; font-size: 13px;">
+              TRACK SUPPORT TICKET →
+            </a>
+          </div>
+        `,
+      }),
+    });
+  }
+
+  return deskRes;
+}
+
+/**
+ * 9. Customer Care Ticket Confirmation / Admin Reply Email
+ */
+export async function sendSupportTicketEmail(
+  params: SendSupportTicketEmailParams
+): Promise<EmailDeliveryResult> {
+  const {
+    toEmail,
+    recipientName,
+    ticketNumber,
+    category,
+    subjectLine,
+    message,
+    orderNumber,
+    adminReply,
+    status,
+  } = params;
+
+  const isReply = Boolean(adminReply);
+  const subject = isReply
+    ? `Customer Care Update (${ticketNumber}): ${subjectLine} — Cartygo`
+    : `Customer Care Ticket Received (${ticketNumber}) — Cartygo`;
+
+  const bodyHtml = `
+    <h2 style="margin: 0 0 10px 0; font-size: 18px; font-weight: 800; color: #0F172A;">
+      ${isReply ? "Customer Care Update" : "We're Here to Help"}
+    </h2>
+    <p style="margin: 0 0 16px 0; font-size: 14px; color: #475569; line-height: 1.6;">
+      Hi ${recipientName}, ${
+        isReply
+          ? `our support team has updated ticket <strong>${ticketNumber}</strong>${status ? ` (Status: <strong>${status.replace(/_/g, " ")}</strong>)` : ""}.`
+          : `your Customer Care ticket <strong>${ticketNumber}</strong> has been logged for category <strong>${category.replace(/_/g, " ")}</strong>.`
+      }
+    </p>
+    <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 14px; font-size: 13px; color: #334155; line-height: 1.6; margin-bottom: 18px;">
+      ${orderNumber ? `<strong>Order:</strong> #${orderNumber}<br />` : ""}
+      <strong>Subject:</strong> ${subjectLine}<br />
+      <strong>Message:</strong> ${message}
+      ${adminReply ? `<br /><br /><strong>Support Team Reply:</strong> ${adminReply}` : ""}
+    </div>
+    <div style="text-align: center;">
+      <a href="${getAppUrl()}/support" style="display: inline-block; background: #0B101D; color: #E8A33D; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 800; font-size: 13px;">
+        OPEN CUSTOMER CARE CENTER
+      </a>
+    </div>
+  `;
+
+  return deliverEmail({
+    to: toEmail,
+    subject,
+    html: renderCartygoEmailShell({
+      title: subject,
+      bannerLabel: "Cartygo Customer Care",
+      accentColor: "#E8A33D",
+      bodyHtml,
+    }),
+  });
 }

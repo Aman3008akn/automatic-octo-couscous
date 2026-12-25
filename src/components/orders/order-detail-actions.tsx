@@ -7,7 +7,10 @@ import { addToCart } from "@/server/cart";
 import { cancelOrder } from "@/server/orders";
 import { Button } from "@/components/ui/button";
 import { notifyCartUpdated } from "@/lib/cart-events";
-import { isOrderCancellable } from "./order-utils";
+import {
+  formatRemainingDuration,
+  getCancellationStatus,
+} from "./order-utils";
 
 export function CopyOrderNumberButton({ orderNumber }: { orderNumber: string }) {
   const [copied, setCopied] = useState(false);
@@ -102,11 +105,13 @@ export function OrderHeaderActions({
   orderId,
   orderNumber,
   status,
+  createdAt,
   onCancelled,
 }: {
   orderId: string;
   orderNumber: string;
   status: string;
+  createdAt: string | Date;
   onCancelled?: () => void;
 }) {
   const router = useRouter();
@@ -114,7 +119,8 @@ export function OrderHeaderActions({
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const canCancel = isOrderCancellable(status);
+  const cancelStatus = getCancellationStatus(status, createdAt);
+  const canCancel = cancelStatus.allowed;
 
   async function handleConfirmCancel() {
     setCancelling(true);
@@ -158,8 +164,16 @@ export function OrderHeaderActions({
             className="h-8 gap-1.5 border border-danger/25 px-3 text-xs text-danger hover:bg-danger/10 hover:text-danger"
           >
             <XCircle className="h-3.5 w-3.5" />
-            <span>Cancel Order</span>
+            <span>
+              Cancel ({formatRemainingDuration(cancelStatus.remainingMs)} left)
+            </span>
           </Button>
+        )}
+
+        {!canCancel && cancelStatus.expired && (
+          <span className="rounded-lg border border-line bg-navy-50 px-2.5 py-1 text-[11px] font-medium text-navy-600">
+            Cancel locked (1h window passed)
+          </span>
         )}
       </div>
 

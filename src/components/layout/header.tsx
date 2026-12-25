@@ -16,7 +16,7 @@ import { MIDNIGHT_PLAY_EVENT } from "@/lib/midnight-ride-controller";
 import { ENABLE_MIDNIGHT_RIDE } from "@/lib/seasonal-theme";
 import { WelcomeOffer } from "@/components/storefront/welcome-offer";
 import { SpinBanner } from "@/components/storefront/spin-banner";
-import { ChevronDown, CirclePlay, TreePine, MapPin, Menu, Package, Search, ShieldCheck, ShoppingCart, Snowflake, Store, Tag, UserRound } from "lucide-react";
+import { ChevronDown, CirclePlay, Headphones, TreePine, MapPin, Menu, Package, Search, ShieldCheck, ShoppingCart, Snowflake, Store, Tag, UserRound } from "lucide-react";
 
 export function Header() {
   const pathname = usePathname();
@@ -172,6 +172,8 @@ export function Header() {
             </Link>
             <span className="h-3 border-r border-white/35" />
             <Link href="/orders" className="hover:text-[#ffdb8e]">Track Order</Link>
+            <span className="h-3 border-r border-white/35" />
+            <Link href="/support" className="hover:text-[#ffdb8e]">Customer Care</Link>
           </div>
         </div>
       </div>
@@ -283,6 +285,9 @@ export function Header() {
                       </Link>
                       <Link href="/orders" onClick={() => setAccountMenuOpen(false)} className="flex items-center gap-2 px-3 py-2 hover:bg-navy-50 text-ink rounded">
                         <Package size={16} aria-hidden="true" /> My Orders
+                      </Link>
+                      <Link href="/support" onClick={() => setAccountMenuOpen(false)} className="flex items-center gap-2 px-3 py-2 hover:bg-navy-50 text-ink rounded">
+                        <Headphones size={16} aria-hidden="true" /> Customer Care
                       </Link>
                       {showSellerDashboard && (
                         <Link href={sellerHref} onClick={() => setAccountMenuOpen(false)} className="flex items-center gap-2 px-3 py-2.5 my-1 bg-amber-500/10 hover:bg-amber-500/20 text-navy-900 rounded font-bold border border-amber-500/30">

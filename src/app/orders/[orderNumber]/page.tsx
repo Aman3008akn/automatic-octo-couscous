@@ -18,6 +18,7 @@ import { requireSession } from "@/lib/authz";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { OrderTimeline } from "@/components/orders/order-timeline";
+import { OrderAfterSalesPanel } from "@/components/orders/order-after-sales-panel";
 import { OrderItemThumbnail } from "@/components/orders/order-item-thumbnail";
 import {
   BuyAgainButton,
@@ -108,6 +109,7 @@ export default async function OrderDetailsPage({
             orderId={order.id}
             orderNumber={order.orderNumber}
             status={order.status}
+            createdAt={order.createdAt}
           />
         </div>
       </div>
@@ -118,7 +120,23 @@ export default async function OrderDetailsPage({
           <OrderTimeline
             status={order.status}
             createdAt={order.createdAt}
+            expectedDeliveryAt={order.expectedDeliveryAt}
+            qualityCheckedAt={order.qualityCheckedAt}
             statusLog={order.statusLog}
+          />
+
+          <OrderAfterSalesPanel
+            orderId={order.id}
+            orderNumber={order.orderNumber}
+            status={order.status}
+            createdAt={order.createdAt}
+            updatedAt={order.updatedAt}
+            expectedDeliveryAt={order.expectedDeliveryAt}
+            qualityCheckedAt={order.qualityCheckedAt}
+            qualityCheckNotes={order.qualityCheckNotes}
+            statusLog={order.statusLog}
+            afterSalesRequests={order.afterSalesRequests}
+            supportTickets={order.supportTickets}
           />
 
           {/* Ordered Items */}
@@ -363,10 +381,19 @@ export default async function OrderDetailsPage({
             <div className="flex items-start gap-3">
               <ShieldCheck className="h-5 w-5 shrink-0 text-success mt-0.5" />
               <div>
-                <p className="font-bold text-ink">Cartygo Buyer & Escrow Protection</p>
-                <p className="mt-1 leading-relaxed">
-                  Every order is backed by verified seller checks and secure receipt snapshots.
-                </p>
+                <p className="font-bold text-ink">Cartygo Service &amp; Quality Guarantee</p>
+                <ul className="mt-1.5 space-y-1 leading-relaxed list-disc pl-4">
+                  <li>Delivery within 7 days of ordering</li>
+                  <li>Mandatory quality check before delivery</li>
+                  <li>1-hour cancellation window after order</li>
+                  <li>72-hour return &amp; replacement post-delivery</li>
+                </ul>
+                <Link
+                  href={`/support?order=${order.orderNumber}`}
+                  className="mt-2 inline-block font-bold text-amber-700 hover:underline"
+                >
+                  Need help? Contact Customer Care →
+                </Link>
               </div>
             </div>
           </div>

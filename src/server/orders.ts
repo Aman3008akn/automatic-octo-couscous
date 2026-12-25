@@ -5,13 +5,29 @@ import { prisma } from "@/lib/prisma";
 import { requireSession, requireRole } from "@/lib/authz";
 import { getCart } from "./cart";
 import { orderLines } from "@/lib/christmas-spin";
+import {
+  ORDER_DELIVERY_MS,
+  getCancellationStatus,
+  getDeliveredTimestamp,
+  getDeliverySchedule,
+  getReturnReplacementStatus,
+} from "@/lib/order-policies";
+import {
+  assertResellerOrderOwnership,
+  requiresPreDeliveryQualityCheck,
+  restoreOrderStockInTx,
+  revalidateOrderPaths,
+} from "./order-guards";
 import type { OrderStatus } from "@prisma/client";
 import {
-  sendOrderConfirmationEmail,
-  sendOrderCancellationEmail,
-  sendOrderStatusUpdateEmail,
   isDeliverableEmail,
   resolveOrderNotificationRecipient,
+  resolveSupportDeskEmail,
+  sendAfterSalesNotificationEmail,
+  sendDeliveryDelayAlertEmail,
+  sendOrderCancellationEmail,
+  sendOrderConfirmationEmail,
+  sendOrderStatusUpdateEmail,
 } from "@/lib/email";
 
 const checkoutSchema = z.object({
@@ -123,6 +139,7 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
 
         // Security fix: CARD and COD both start at PENDING_PAYMENT until payment confirmation
         const initialStatus: OrderStatus = "PENDING_PAYMENT";
+        const expectedDeliveryAt = new Date(Date.now() + ORDER_DELIVERY_MS);
 
         // 3. Create Order
         const orderData: any = {
@@ -135,6 +152,7 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
           totalCents: cart.totalCents,
           currency: "INR",
           paymentMethod: data.paymentMethod,
+          expectedDeliveryAt,
           shippingAddress: {
             customerName,
             ...(recipientEmail ? { email: recipientEmail } : {}),
@@ -228,6 +246,7 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
             country: data.country,
             phone: data.phone,
           },
+          expectedDeliveryAt: result.order.expectedDeliveryAt ?? undefined,
         });
         emailSent = emailRes.ok;
         if (!emailRes.ok) {
@@ -241,6 +260,7 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
       emailWarning = "No email address available for this order.";
     }
 
+    revalidateOrderPaths(result.orderNumber);
     return { ok: true, orderId: result.order.id, orderNumber: result.orderNumber, emailSent, emailWarning };
   } catch (error) {
     console.error("Error creating order from cart:", error);
@@ -327,7 +347,7 @@ async function enrichOrderItems<T extends { variantId: string }>(items: T[]) {
         select: {
           slug: true,
           images: { take: 1, orderBy: { sortOrder: "asc" }, select: { url: true } },
-          resellerProfile: { select: { legalName: true } },
+          resellerProfile: { select: { storeName: true, legalName: true } },
         },
       },
     },
@@ -341,7 +361,10 @@ async function enrichOrderItems<T extends { variantId: string }>(items: T[]) {
       ...item,
       productSlug: variant?.product?.slug ?? null,
       imageUrl: variant?.product?.images?.[0]?.url ?? null,
-      sellerName: variant?.product?.resellerProfile?.legalName?.trim() || "Verified Reseller",
+      sellerName:
+        variant?.product?.resellerProfile?.storeName?.trim() ||
+        variant?.product?.resellerProfile?.legalName?.trim() ||
+        "Cartygo Official",
     };
   });
 }
@@ -358,6 +381,8 @@ export async function getMyOrders() {
     include: {
       items: true,
       statusLog: { orderBy: { createdAt: "desc" } },
+      afterSalesRequests: { orderBy: { requestedAt: "desc" } },
+      supportTickets: { orderBy: { createdAt: "desc" } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -375,6 +400,10 @@ export async function getMyOrders() {
     totalCents: o.totalCents,
     currency: o.currency,
     paymentMethod: o.paymentMethod,
+    expectedDeliveryAt:
+      o.expectedDeliveryAt ?? new Date(o.createdAt.getTime() + ORDER_DELIVERY_MS),
+    qualityCheckedAt: o.qualityCheckedAt,
+    qualityCheckNotes: o.qualityCheckNotes,
     shippingAddress: o.shippingAddress as {
       customerName?: string;
       email?: string;
@@ -387,8 +416,11 @@ export async function getMyOrders() {
       phone?: string;
     } | null,
     createdAt: o.createdAt,
+    updatedAt: o.updatedAt,
     items: o.items.map((it) => itemById.get(it.id)!),
     statusLog: o.statusLog,
+    afterSalesRequests: o.afterSalesRequests,
+    supportTickets: o.supportTickets,
   }));
 }
 
@@ -438,8 +470,67 @@ export async function getResellerFulfillmentOrders() {
     quantity: item.quantity,
     commissionCentsSnap: item.commissionCentsSnap,
     createdAt: item.order.createdAt,
+    expectedDeliveryAt:
+      item.order.expectedDeliveryAt ??
+      new Date(item.order.createdAt.getTime() + ORDER_DELIVERY_MS),
+    qualityCheckedAt: item.order.qualityCheckedAt,
+    qualityCheckNotes: item.order.qualityCheckNotes,
     statusLog: item.order.statusLog,
   }));
+}
+
+/**
+ * Verify mandatory pre-delivery product quality check (required before shipping or delivery).
+ */
+export async function markOrderQualityChecked(orderId: string, notes?: string) {
+  const session = await requireRole(["APPROVED_RESELLER", "MODERATOR", "ADMIN", "SUPER_ADMIN"]);
+  const userId = session.user.id;
+  const userRole = session.user.role;
+
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { id: true, orderNumber: true, status: true, qualityCheckedAt: true },
+  });
+  if (!order) {
+    return { ok: false as const, error: "Order not found." };
+  }
+
+  const ownership = await assertResellerOrderOwnership(orderId, userId, userRole);
+  if (!ownership.ok) {
+    return { ok: false as const, error: ownership.error };
+  }
+
+  if (["CANCELLED", "REFUNDED"].includes(order.status)) {
+    return { ok: false as const, error: "Cannot verify quality check on a closed order." };
+  }
+
+  const trimmedNotes =
+    notes?.trim() || "Passed mandatory pre-delivery product quality inspection.";
+  const checkedAt = order.qualityCheckedAt ?? new Date();
+
+  await prisma.$transaction(async (tx) => {
+    await tx.order.update({
+      where: { id: orderId },
+      data: {
+        qualityCheckedAt: checkedAt,
+        qualityCheckedByUserId: userId,
+        qualityCheckNotes: trimmedNotes,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: userId,
+        action: "order.quality_check_passed",
+        entityType: "Order",
+        entityId: orderId,
+        afterJson: { qualityCheckedAt: checkedAt.toISOString(), notes: trimmedNotes },
+      },
+    });
+  });
+
+  revalidateOrderPaths(order.orderNumber);
+  return { ok: true as const, qualityCheckedAt: checkedAt };
 }
 
 /**
@@ -460,53 +551,55 @@ export async function updateFulfillmentStatus(orderId: string, toStatus: OrderSt
     return { ok: false, error: "Order not found." };
   }
 
-  // Security Check: If the caller is an APPROVED_RESELLER, they must own an item in this order
-  if (userRole === "APPROVED_RESELLER") {
-    const profile = await prisma.resellerProfile.findUnique({
-      where: { userId },
-    });
-    if (!profile) {
-      return { ok: false, error: "Reseller profile not found." };
-    }
+  const ownership = await assertResellerOrderOwnership(orderId, userId, userRole);
+  if (!ownership.ok) {
+    return { ok: false, error: ownership.error };
+  }
 
-    const orderItem = await prisma.orderItem.findFirst({
-      where: {
-        orderId,
-        resellerProfileId: profile.id,
-      },
-    });
-
-    if (!orderItem) {
-      return { ok: false, error: "You are not authorized to update this order." };
-    }
+  if (requiresPreDeliveryQualityCheck(toStatus, order.qualityCheckedAt)) {
+    return {
+      ok: false,
+      code: "QUALITY_CHECK_REQUIRED",
+      error: "Pre-delivery Quality Check must be verified before shipping or delivering this product.",
+    };
   }
 
   try {
-    await prisma.$transaction(async (tx) => {
-      await tx.order.update({
-        where: { id: orderId },
-        data: { status: toStatus },
-      });
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.order.update({
+          where: { id: orderId },
+          data: { status: toStatus },
+        });
 
-      await tx.orderStatusHistory.create({
-        data: {
-          orderId,
-          fromStatus: order.status,
-          toStatus,
-          actorUserId: userId,
-        },
-      });
+        if (
+          toStatus === "CANCELLED" &&
+          !["CANCELLED", "REFUNDED", "DELIVERED"].includes(order.status)
+        ) {
+          await restoreOrderStockInTx(tx, orderId);
+        }
 
-      await tx.auditLog.create({
-        data: {
-          actorUserId: userId,
-          action: `order.fulfillment_${toStatus.toLowerCase()}`,
-          entityType: "Order",
-          entityId: orderId,
-          afterJson: { status: toStatus, trackingNumber, carrier },
-        },
-      });
-    });
+        await tx.orderStatusHistory.create({
+          data: {
+            orderId,
+            fromStatus: order.status,
+            toStatus,
+            actorUserId: userId,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            actorUserId: userId,
+            action: `order.fulfillment_${toStatus.toLowerCase()}`,
+            entityType: "Order",
+            entityId: orderId,
+            afterJson: { status: toStatus, trackingNumber, carrier },
+          },
+        });
+      },
+      { maxWait: 5000, timeout: 15000 }
+    );
 
     // Dispatch Order Status Update Email
     const { recipientEmail, customerName } = resolveOrderNotificationRecipient(order);
@@ -526,6 +619,7 @@ export async function updateFulfillmentStatus(orderId: string, toStatus: OrderSt
       }
     }
 
+    revalidateOrderPaths(order.orderNumber);
     return { ok: true };
   } catch (error) {
     return { ok: false, error: (error as Error).message };
@@ -551,6 +645,8 @@ export async function getOrderById(orderIdOrNumber: string) {
     include: {
       items: true,
       statusLog: { orderBy: { createdAt: "desc" } },
+      afterSalesRequests: { orderBy: { requestedAt: "desc" } },
+      supportTickets: { orderBy: { createdAt: "desc" } },
     },
   });
 
@@ -559,12 +655,14 @@ export async function getOrderById(orderIdOrNumber: string) {
   const enrichedItems = await enrichOrderItems(order.items);
   return {
     ...order,
+    expectedDeliveryAt:
+      order.expectedDeliveryAt ?? new Date(order.createdAt.getTime() + ORDER_DELIVERY_MS),
     items: enrichedItems,
   };
 }
 
 /**
- * Cancel an order if it is in PENDING_PAYMENT or FULFILLING.
+ * Cancel an order strictly within 1 hour of order placement (and before shipping).
  */
 export async function cancelOrder(orderId: string) {
   const session = await requireSession();
@@ -586,25 +684,48 @@ export async function cancelOrder(orderId: string) {
     return { ok: false, error: "Unauthorized access to order." };
   }
 
-  if (["DELIVERED", "CANCELLED", "REFUNDED"].includes(order.status)) {
-    return { ok: false, error: `Cannot cancel an order with status ${order.status}.` };
+  const cancelCheck = getCancellationStatus(order.status, order.createdAt);
+  if (!cancelCheck.allowed) {
+    return {
+      ok: false,
+      code: cancelCheck.expired ? "CANCEL_WINDOW_EXPIRED" : "CANNOT_CANCEL",
+      error:
+        cancelCheck.reason ||
+        "Orders can only be cancelled within 1 hour of placement.",
+    };
   }
 
-  await prisma.$transaction(async (tx) => {
-    await tx.order.update({
-      where: { id: orderId },
-      data: { status: "CANCELLED" },
-    });
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.order.update({
+        where: { id: orderId },
+        data: { status: "CANCELLED" },
+      });
 
-    await tx.orderStatusHistory.create({
-      data: {
-        orderId,
-        fromStatus: order.status,
-        toStatus: "CANCELLED",
-        actorUserId: userId,
-      },
-    });
-  });
+      await restoreOrderStockInTx(tx, orderId);
+
+      await tx.orderStatusHistory.create({
+        data: {
+          orderId,
+          fromStatus: order.status,
+          toStatus: "CANCELLED",
+          actorUserId: userId,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: userId,
+          action: "order.cancelled_by_customer",
+          entityType: "Order",
+          entityId: orderId,
+          beforeJson: { status: order.status },
+          afterJson: { status: "CANCELLED" },
+        },
+      });
+    },
+    { maxWait: 5000, timeout: 15000 }
+  );
 
   // Dispatch Order Cancellation Email
   const { recipientEmail, customerName } = resolveOrderNotificationRecipient(order);
@@ -623,6 +744,228 @@ export async function cancelOrder(orderId: string) {
     }
   }
 
+  revalidateOrderPaths(order.orderNumber);
   return { ok: true };
+}
+
+const afterSalesSchema = z.object({
+  orderId: z.string().length(24, "Invalid order ID."),
+  type: z.enum(["RETURN", "REPLACEMENT"]),
+  reason: z.string().trim().min(3, "Please select or enter a reason.").max(200),
+  details: z.string().trim().max(1500).optional(),
+});
+
+/**
+ * Submit a Return or Replacement request within 72 hours after delivery.
+ */
+export async function requestOrderReturnOrReplacement(
+  input: z.infer<typeof afterSalesSchema>
+) {
+  const session = await requireSession();
+  const parsed = afterSalesSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues.map((i) => i.message).join(" "),
+    };
+  }
+
+  const { orderId, type, reason, details } = parsed.data;
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: {
+      user: { select: { name: true, email: true } },
+      statusLog: { orderBy: { createdAt: "desc" } },
+      afterSalesRequests: { orderBy: { requestedAt: "desc" }, take: 1 },
+    },
+  });
+
+  if (!order) {
+    return { ok: false as const, error: "Order not found." };
+  }
+
+  const isPrivileged = ["ADMIN", "SUPER_ADMIN", "SUPPORT"].includes(session.user.role);
+  if (order.userId !== session.user.id && !isPrivileged) {
+    return { ok: false as const, error: "Unauthorized access to order." };
+  }
+
+  const deliveredAt = getDeliveredTimestamp(
+    order.status,
+    order.updatedAt,
+    order.statusLog
+  );
+  const eligibility = getReturnReplacementStatus(
+    order.status,
+    deliveredAt,
+    order.afterSalesRequests[0] ?? null
+  );
+
+  if (!eligibility.eligible) {
+    return {
+      ok: false as const,
+      error:
+        eligibility.reason ||
+        "Return and replacement can only be requested within 72 hours of delivery.",
+    };
+  }
+
+  const reqRecord = await prisma.$transaction(async (tx) => {
+    const created = await tx.afterSalesRequest.create({
+      data: {
+        orderId: order.id,
+        userId: order.userId,
+        type,
+        status: "REQUESTED",
+        reason,
+        details: details || null,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: session.user.id,
+        action: `after_sales.${type.toLowerCase()}_requested`,
+        entityType: "AfterSalesRequest",
+        entityId: created.id,
+        afterJson: { orderNumber: order.orderNumber, type, reason },
+      },
+    });
+
+    return created;
+  });
+
+  const { recipientEmail, customerName } = resolveOrderNotificationRecipient(order);
+  const supportEmail = resolveSupportDeskEmail();
+
+  await Promise.allSettled([
+    ...(recipientEmail && isDeliverableEmail(recipientEmail)
+      ? [
+          sendAfterSalesNotificationEmail({
+            toEmail: recipientEmail,
+            customerName,
+            orderNumber: order.orderNumber,
+            type,
+            status: "REQUESTED",
+            reason,
+          }),
+        ]
+      : []),
+    ...(supportEmail && supportEmail !== recipientEmail
+      ? [
+          sendAfterSalesNotificationEmail({
+            toEmail: supportEmail,
+            customerName: `Cartygo Ops (${customerName})`,
+            orderNumber: order.orderNumber,
+            type,
+            status: "REQUESTED",
+            reason: details ? `${reason} — ${details}` : reason,
+          }),
+        ]
+      : []),
+  ]);
+
+  revalidateOrderPaths(order.orderNumber);
+  return { ok: true as const, requestId: reqRecord.id };
+}
+
+const delayAlertSchema = z.object({
+  orderId: z.string().length(24, "Invalid order ID."),
+  note: z.string().trim().max(1000).optional(),
+});
+
+/**
+ * Notify Cartygo Customer Care immediately if delivery is delayed.
+ */
+export async function reportOrderDeliveryDelay(
+  input: z.infer<typeof delayAlertSchema>
+) {
+  const session = await requireSession();
+  const parsed = delayAlertSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false as const, error: "Invalid delivery delay request." };
+  }
+
+  const { orderId, note } = parsed.data;
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: {
+      user: { select: { name: true, email: true } },
+    },
+  });
+
+  if (!order) {
+    return { ok: false as const, error: "Order not found." };
+  }
+
+  const isPrivileged = ["ADMIN", "SUPER_ADMIN", "SUPPORT"].includes(session.user.role);
+  if (order.userId !== session.user.id && !isPrivileged) {
+    return { ok: false as const, error: "Unauthorized access to order." };
+  }
+
+  const schedule = getDeliverySchedule(
+    order.status,
+    order.createdAt,
+    order.expectedDeliveryAt
+  );
+  if (!schedule.canReportDelay) {
+    return {
+      ok: false as const,
+      error: "Delivery delay cannot be reported on a completed or closed order.",
+    };
+  }
+
+  const { recipientEmail, customerName } = resolveOrderNotificationRecipient(order);
+  const address = order.shippingAddress as { phone?: string } | null;
+  const ticketNumber = `CTG-DLY-${Math.floor(10000 + Math.random() * 90000)}`;
+  const cleanMessage =
+    note ||
+    `Customer notified Cartygo regarding a delivery delay for order #${order.orderNumber}. Promised delivery date: ${schedule.expectedDeliveryAt.toDateString()}.`;
+
+  const ticket = await prisma.$transaction(async (tx) => {
+    const created = await tx.supportTicket.create({
+      data: {
+        ticketNumber,
+        userId: order.userId,
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        category: "DELIVERY_DELAY",
+        status: "OPEN",
+        name: customerName,
+        email: recipientEmail || "customer@cartygo.local",
+        phone: address?.phone || null,
+        subject: `Delivery delay reported for Order #${order.orderNumber}`,
+        message: cleanMessage,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: session.user.id,
+        action: "order.delivery_delay_reported",
+        entityType: "SupportTicket",
+        entityId: created.id,
+        afterJson: {
+          ticketNumber,
+          orderNumber: order.orderNumber,
+          isOverdue: schedule.isOverdue,
+        },
+      },
+    });
+
+    return created;
+  });
+
+  await sendDeliveryDelayAlertEmail({
+    customerEmail: recipientEmail,
+    customerName,
+    customerPhone: address?.phone,
+    orderNumber: order.orderNumber,
+    ticketNumber: ticket.ticketNumber,
+    expectedDeliveryAt: schedule.expectedDeliveryAt,
+    note: note || null,
+  });
+
+  revalidateOrderPaths(order.orderNumber);
+  return { ok: true as const, ticketNumber: ticket.ticketNumber };
 }
 

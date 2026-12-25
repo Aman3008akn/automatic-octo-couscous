@@ -80,19 +80,32 @@ enum ResellerStatus {
 }
 
 model ResellerProfile {
-  id              String         @id @default(auto()) @map("_id") @db.ObjectId
-  userId          String         @unique @db.ObjectId
-  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  legalName       String
-  contactPerson   String
-  contactEmail    String
-  contactPhone    String
-  country         String
-  businessType    String
-  fulfillmentMode String // "reseller" | "cartygo"
-  status          ResellerStatus @default(DRAFT)
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  id                 String         @id @default(auto()) @map("_id") @db.ObjectId
+  userId             String         @unique @db.ObjectId
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storeName          String?
+  legalName          String
+  contactPerson      String
+  contactEmail       String
+  contactPhone       String
+  country            String
+  businessType       String
+  gstRegistered      Boolean        @default(false)
+  gstin              String?
+  panNumber          String?
+  pickupAddressLine1 String?
+  pickupCity         String?
+  pickupState        String?
+  pickupPincode      String?
+  bankAccountHolder  String?
+  bankName           String?
+  bankAccountNumber  String?
+  bankIfscCode       String?
+  upiId              String?
+  fulfillmentMode    String // "reseller" | "cartygo"
+  status             ResellerStatus @default(DRAFT)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
 
   applications ResellerApplication[]
   documents    ResellerDocument[]
@@ -338,26 +351,104 @@ enum OrderStatus {
 }
 
 model Order {
-  id            String      @id @default(auto()) @map("_id") @db.ObjectId
-  orderNumber   String      @unique
-  userId        String      @db.ObjectId
-  user          User        @relation(fields: [userId], references: [id])
-  status        OrderStatus @default(PENDING_PAYMENT)
-  subtotalCents    Int
-  shippingCents    Int
-  taxCents         Int
-  totalCents       Int
-  currency         String      @default("USD")
-  shippingAddress  Json?       // Stores snapshot of shipping address
-  paymentMethod    String?     // "CARD" or "COD"
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
+  id                     String      @id @default(auto()) @map("_id") @db.ObjectId
+  orderNumber            String      @unique
+  userId                 String      @db.ObjectId
+  user                   User        @relation(fields: [userId], references: [id])
+  status                 OrderStatus @default(PENDING_PAYMENT)
+  subtotalCents          Int
+  shippingCents          Int
+  taxCents               Int
+  totalCents             Int
+  currency               String      @default("USD")
+  shippingAddress        Json?       // Stores snapshot of shipping address
+  paymentMethod          String?     // "CARD" or "COD"
+  expectedDeliveryAt     DateTime?   // 7-day delivery promise timestamp
+  qualityCheckedAt       DateTime?   // Mandatory pre-delivery quality check timestamp
+  qualityCheckedByUserId String?     @db.ObjectId
+  qualityCheckNotes      String?
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
 
-  items     OrderItem[]
-  statusLog OrderStatusHistory[]
+  items              OrderItem[]
+  statusLog          OrderStatusHistory[]
+  afterSalesRequests AfterSalesRequest[]
+  supportTickets     SupportTicket[]
 
   @@index([userId])
   @@index([status])
+}
+
+enum AfterSalesType {
+  RETURN
+  REPLACEMENT
+}
+
+enum AfterSalesStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+model AfterSalesRequest {
+  id          String           @id @default(auto()) @map("_id") @db.ObjectId
+  orderId     String           @db.ObjectId
+  order       Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  userId      String           @db.ObjectId
+  type        AfterSalesType
+  status      AfterSalesStatus @default(REQUESTED)
+  reason      String
+  details     String?
+  adminNote   String?
+  requestedAt DateTime         @default(now())
+  decidedAt   DateTime?
+  decidedBy   String?          @db.ObjectId
+  updatedAt   DateTime         @updatedAt
+
+  @@index([orderId])
+  @@index([userId])
+  @@index([status])
+}
+
+enum SupportCategory {
+  DELIVERY_DELAY
+  QUALITY_ISSUE
+  RETURN_REPLACEMENT
+  PAYMENT_ISSUE
+  ORDER_CANCELLATION
+  GENERAL
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+model SupportTicket {
+  id           String              @id @default(auto()) @map("_id") @db.ObjectId
+  ticketNumber String              @unique
+  userId       String?             @db.ObjectId
+  orderId      String?             @db.ObjectId
+  order        Order?              @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  orderNumber  String?
+  category     SupportCategory     @default(GENERAL)
+  status       SupportTicketStatus @default(OPEN)
+  name         String
+  email        String
+  phone        String?
+  subject      String
+  message      String
+  adminReply   String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  resolvedAt   DateTime?
+
+  @@index([userId])
+  @@index([orderId])
+  @@index([status])
+  @@index([category])
 }
 
 model OrderItem {

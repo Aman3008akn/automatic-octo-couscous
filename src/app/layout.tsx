@@ -50,10 +50,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <footer className="store-legal relative z-10 border-t border-line bg-paper py-8 text-center text-xs text-navy-400 transition-colors duration-[590ms]">
               <div className="mx-auto max-w-7xl px-6 flex flex-col md:flex-row items-center justify-between gap-4">
                 <p>© {new Date().getFullYear()} Cartygo Marketplace Inc. All rights reserved.</p>
-                <div className="flex items-center gap-6 text-navy-600 font-medium">
-                  <span>Authenticity Guaranteed</span>
-                  <span>Verified Resellers Only</span>
-                  <span>Protected Payments</span>
+                <div className="flex flex-wrap items-center justify-center gap-5 text-navy-600 font-medium">
+                  <span>Quality Checked Before Delivery</span>
+                  <span>7-Day Delivery Promise</span>
+                  <span>1-Hr Cancel • 72-Hr Return/Replace</span>
+                  <a href="/support" className="text-amber-700 font-semibold hover:underline">
+                    Customer Care
+                  </a>
                 </div>
               </div>
             </footer>

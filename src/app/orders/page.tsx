@@ -26,7 +26,11 @@ import { BuyAgainButton, CopyOrderNumberButton } from "@/components/orders/order
 import {
   formatOrderDate,
   formatOrderINR,
-  isOrderCancellable,
+  formatRemainingDuration,
+  getCancellationStatus,
+  getDeliveredTimestamp,
+  getDeliverySchedule,
+  getReturnReplacementStatus,
 } from "@/components/orders/order-utils";
 
 type OrderRecord = Awaited<ReturnType<typeof getMyOrders>>[number];
@@ -421,7 +425,23 @@ export default function CustomerOrdersPage() {
               ord.shippingAddress?.city && ord.shippingAddress?.state
                 ? `${ord.shippingAddress.city}, ${ord.shippingAddress.state}`
                 : ord.shippingAddress?.city || null;
-            const canCancel = isOrderCancellable(ord.status);
+            const cancelStatus = getCancellationStatus(ord.status, ord.createdAt);
+            const canCancel = cancelStatus.allowed;
+            const deliverySchedule = getDeliverySchedule(
+              ord.status,
+              ord.createdAt,
+              ord.expectedDeliveryAt
+            );
+            const deliveredAt = getDeliveredTimestamp(
+              ord.status,
+              ord.updatedAt,
+              ord.statusLog
+            );
+            const returnEligibility = getReturnReplacementStatus(
+              ord.status,
+              deliveredAt,
+              ord.afterSalesRequests?.[0] ?? null
+            );
             const isConfirmingCancel = confirmCancelId === ord.id;
 
             return (
@@ -550,53 +570,134 @@ export default function CustomerOrdersPage() {
                 </div>
 
                 {/* Card Footer */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-line bg-paper/70 px-5 py-3.5 sm:px-6">
-                  <div className="flex items-center gap-2 text-xs text-navy-600">
-                    <Clock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                    <span>{getStatusNote(ord.status, ord.paymentMethod)}</span>
+                <div className="flex flex-col gap-3 border-t border-line bg-paper/70 px-5 py-3.5 sm:px-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-navy-600">
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                      <span>{getStatusNote(ord.status, ord.paymentMethod)}</span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      {ord.status !== "CANCELLED" && ord.status !== "REFUNDED" && (
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-semibold border ${
+                            ord.qualityCheckedAt
+                              ? "border-success/30 bg-success/10 text-success"
+                              : "border-line bg-white text-navy-600"
+                          }`}
+                        >
+                          {ord.qualityCheckedAt
+                            ? "✓ Quality Checked"
+                            : "Pre-Delivery Quality Check"}
+                        </span>
+                      )}
+
+                      {deliverySchedule.canReportDelay && (
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-semibold border ${
+                            deliverySchedule.isOverdue
+                              ? "border-danger/30 bg-danger/10 text-danger"
+                              : "border-emerald-200 bg-emerald-50 text-emerald-800"
+                          }`}
+                        >
+                          {deliverySchedule.isOverdue
+                            ? "Past 7-day ETA — Notify delay"
+                            : `ETA: ${formatOrderDate(deliverySchedule.expectedDeliveryAt)}`}
+                        </span>
+                      )}
+
+                      {ord.status === "DELIVERED" && (
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-semibold border ${
+                            returnEligibility.eligible
+                              ? "border-amber-300 bg-amber-50 text-amber-800"
+                              : "border-line bg-white text-navy-500"
+                          }`}
+                        >
+                          {returnEligibility.eligible
+                            ? `Return/Replace: ${formatRemainingDuration(
+                                returnEligibility.remainingMs
+                              )} left`
+                            : ord.afterSalesRequests?.[0]
+                            ? `${ord.afterSalesRequests[0].type}: ${ord.afterSalesRequests[0].status}`
+                            : "72h return window ended"}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 sm:justify-end">
-                    {canCancel && !isConfirmingCancel && (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmCancelId(ord.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-danger/25 bg-white px-3 py-1.5 text-xs font-semibold text-danger hover:bg-danger/10 transition-colors"
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {deliverySchedule.canReportDelay && (
+                        <Link
+                          href={`/support?order=${ord.orderNumber}&category=DELIVERY_DELAY`}
+                          className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 transition-colors"
+                        >
+                          Delivery Delayed? Notify Us
+                        </Link>
+                      )}
+                      <Link
+                        href={`/support?order=${ord.orderNumber}`}
+                        className="rounded-lg border border-line bg-white px-2.5 py-1.5 text-[11px] font-semibold text-navy-700 hover:border-navy-400 transition-colors"
                       >
-                        <XCircle className="h-3.5 w-3.5" />
-                        <span>Cancel Order</span>
-                      </button>
-                    )}
+                        Customer Care
+                      </Link>
+                    </div>
 
-                    {isConfirmingCancel && (
-                      <div className="flex items-center gap-2 rounded-lg border border-danger/30 bg-danger/5 px-2.5 py-1 text-xs">
-                        <span className="font-semibold text-danger">Cancel?</span>
+                    <div className="flex flex-wrap items-center gap-2.5 sm:justify-end">
+                      {canCancel && !isConfirmingCancel && (
                         <button
                           type="button"
-                          disabled={cancellingId === ord.id}
-                          onClick={() => handleCancelOrder(ord.id)}
-                          className="rounded bg-danger px-2 py-0.5 font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                          onClick={() => setConfirmCancelId(ord.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-danger/25 bg-white px-3 py-1.5 text-xs font-semibold text-danger hover:bg-danger/10 transition-colors"
                         >
-                          {cancellingId === ord.id ? "..." : "Yes"}
+                          <XCircle className="h-3.5 w-3.5" />
+                          <span>
+                            Cancel Order ({formatRemainingDuration(cancelStatus.remainingMs)})
+                          </span>
                         </button>
-                        <button
-                          type="button"
-                          disabled={cancellingId === ord.id}
-                          onClick={() => setConfirmCancelId(null)}
-                          className="rounded border border-line bg-white px-2 py-0.5 font-semibold text-ink hover:bg-navy-50"
-                        >
-                          No
-                        </button>
-                      </div>
-                    )}
+                      )}
 
-                    <Link
-                      href={`/orders/${ord.orderNumber}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-4 py-2 text-xs font-semibold text-white hover:bg-navy-600 transition-colors"
-                    >
-                      <span>View Full Order Details</span>
-                      <ArrowRight className="h-3.5 w-3.5 text-amber-400" />
-                    </Link>
+                      {!canCancel && cancelStatus.expired && (
+                        <span className="text-[11px] font-medium text-navy-500">
+                          Cancel locked after 1h
+                        </span>
+                      )}
+
+                      {isConfirmingCancel && (
+                        <div className="flex items-center gap-2 rounded-lg border border-danger/30 bg-danger/5 px-2.5 py-1 text-xs">
+                          <span className="font-semibold text-danger">Cancel?</span>
+                          <button
+                            type="button"
+                            disabled={cancellingId === ord.id}
+                            onClick={() => handleCancelOrder(ord.id)}
+                            className="rounded bg-danger px-2 py-0.5 font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                          >
+                            {cancellingId === ord.id ? "..." : "Yes"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cancellingId === ord.id}
+                            onClick={() => setConfirmCancelId(null)}
+                            className="rounded border border-line bg-white px-2 py-0.5 font-semibold text-ink hover:bg-navy-50"
+                          >
+                            No
+                          </button>
+                        </div>
+                      )}
+
+                      <Link
+                        href={`/orders/${ord.orderNumber}`}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-4 py-2 text-xs font-semibold text-white hover:bg-navy-600 transition-colors"
+                      >
+                        <span>
+                          {returnEligibility.eligible
+                            ? "Details / Return / Replace"
+                            : "View Full Order Details"}
+                        </span>
+                        <ArrowRight className="h-3.5 w-3.5 text-amber-400" />
+                      </Link>
+                    </div>
                   </div>
                 </div>
               </article>

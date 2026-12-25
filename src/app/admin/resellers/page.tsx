@@ -1,9 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSession } from "@/lib/supabase/hooks";
+import { useRouter } from "next/navigation";
 import { getAdminResellerApplications } from "@/server/admin-resellers";
-import { decideResellerApplication } from "@/server/reseller-applications";
+import {
+  clearResellerApplications,
+  decideResellerApplication,
+  deleteResellerApplication,
+} from "@/server/reseller-applications";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
@@ -11,8 +15,17 @@ import type { ResellerStatus } from "@prisma/client";
 
 type ApplicationItem = Awaited<ReturnType<typeof getAdminResellerApplications>>[number];
 
+const STATUS_TABS: readonly (ResellerStatus | "ALL")[] = [
+  "ALL",
+  "PENDING_REVIEW",
+  "INFO_REQUESTED",
+  "APPROVED",
+  "REJECTED",
+  "DRAFT",
+];
+
 export default function AdminResellersQueuePage() {
-  const { data: session } = useSession();
+  const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
   const [statusFilter, setStatusFilter] = useState<ResellerStatus | "ALL">("ALL");
@@ -27,6 +40,14 @@ export default function AdminResellersQueuePage() {
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  // Delete / Bulk Clear State
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
   function loadQueue() {
     setLoading(true);
     setLoadError(null);
@@ -34,10 +55,10 @@ export default function AdminResellersQueuePage() {
       .then((res) => {
         const data = res || [];
         setApplications(data);
-        if (selectedApp) {
-          const updated = data.find((a) => a?.id === selectedApp.id);
-          if (updated) setSelectedApp(updated);
-        }
+        setSelectedApp((prev) => {
+          if (!prev) return null;
+          return data.find((a) => a?.id === prev.id) ?? null;
+        });
       })
       .catch((err: any) => {
         console.error("Failed to load applications queue:", err);
@@ -47,6 +68,8 @@ export default function AdminResellersQueuePage() {
   }
 
   useEffect(() => {
+    setConfirmClearAll(false);
+    setConfirmDeleteId(null);
     loadQueue();
   }, [statusFilter, searchQuery]);
 
@@ -55,6 +78,7 @@ export default function AdminResellersQueuePage() {
     setInternalNotes(app.internalNotes ?? "");
     setRejectionReason(app.rejectionReason ?? "");
     setDecisionError(null);
+    setConfirmDeleteId(null);
   }
 
   async function handleDecision(decision: "APPROVED" | "REJECTED" | "INFO_REQUESTED") {
@@ -81,6 +105,7 @@ export default function AdminResellersQueuePage() {
       } else {
         setSelectedApp(null);
         loadQueue();
+        router.refresh();
       }
     } catch (err: any) {
       setDecisionError(err?.message || "Failed to process the decision.");
@@ -89,30 +114,163 @@ export default function AdminResellersQueuePage() {
     }
   }
 
+  async function handleDeleteSingle(applicationId: string) {
+    setDeletingId(applicationId);
+    setActionError(null);
+    setActionNotice(null);
+
+    try {
+      const res = await deleteResellerApplication({ applicationId });
+      if (!res.ok) {
+        setActionError(res.error);
+      } else {
+        setConfirmDeleteId(null);
+        if (selectedApp?.id === applicationId) {
+          setSelectedApp(null);
+        }
+        const profileNote =
+          res.resetProfiles > 0
+            ? ` and reset ${res.resetProfiles} empty applicant profile`
+            : "";
+        setActionNotice(`Deleted 1 application form${profileNote}.`);
+        loadQueue();
+        router.refresh();
+      }
+    } catch (err: any) {
+      setActionError(err?.message || "Failed to delete application form.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function handleClearQueue() {
+    setClearingAll(true);
+    setActionError(null);
+    setActionNotice(null);
+
+    try {
+      const res = await clearResellerApplications({ statusFilter, searchQuery });
+      if (!res.ok) {
+        setActionError(res.error);
+      } else {
+        setConfirmClearAll(false);
+        setSelectedApp(null);
+        const profileNote =
+          res.resetProfiles > 0
+            ? ` and reset ${res.resetProfiles} empty applicant profile(s)`
+            : "";
+        setActionNotice(
+          `Cleared ${res.deletedApplications} application form(s)${profileNote}.`
+        );
+        loadQueue();
+        router.refresh();
+      }
+    } catch (err: any) {
+      setActionError(err?.message || "Failed to clear reseller applications.");
+    } finally {
+      setClearingAll(false);
+    }
+  }
+
+  const isFiltered = statusFilter !== "ALL" || searchQuery.trim().length > 0;
+
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       {/* Header */}
-      <div className="mb-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="mb-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">Admin Moderation Queue</span>
           <h1 className="text-3xl font-display font-bold text-ink">Reseller Applications</h1>
         </div>
 
-        {/* Search input */}
-        <div className="w-full md:w-80">
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search legal name, email, ID..."
-            className="w-full rounded-card border border-line bg-white px-3.5 py-2 text-sm text-ink outline-none focus:border-navy-400"
-          />
+        {/* Search & Clear Queue Controls */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto">
+          <div className="w-full sm:w-72">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search legal name, email, ID..."
+              className="w-full rounded-card border border-line bg-white px-3.5 py-2 text-sm text-ink outline-none focus:border-navy-400"
+            />
+          </div>
+
+          <Button
+            variant="destructive"
+            disabled={loading || clearingAll || applications.length === 0}
+            onClick={() => {
+              setConfirmClearAll(true);
+              setActionError(null);
+            }}
+            className="text-xs whitespace-nowrap"
+          >
+            {isFiltered ? `Clear Filtered (${applications.length})` : `Clear All Forms (${applications.length})`}
+          </Button>
         </div>
       </div>
 
+      {/* Inline Bulk Clear Confirmation Banner */}
+      {confirmClearAll && (
+        <div className="mb-6 rounded-card border border-danger/30 bg-danger/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-danger">
+              Confirm clearing {applications.length} reseller application form{applications.length === 1 ? "" : "s"}?
+            </p>
+            <p className="text-xs text-navy-700">
+              Removes {isFiltered ? "currently filtered" : "all"} application forms from the queue. Empty applicant profiles (0 products &amp; 0 orders) reset to CUSTOMER; sellers with products remain active.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="secondary"
+              disabled={clearingAll}
+              onClick={() => setConfirmClearAll(false)}
+              className="text-xs"
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              loading={clearingAll}
+              onClick={handleClearQueue}
+              className="text-xs font-semibold"
+            >
+              Confirm Clear ({applications.length})
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Action Feedback Banners */}
+      {actionNotice && (
+        <div className="mb-6 rounded-card border border-success/30 bg-success/10 px-4 py-3 flex items-center justify-between gap-3 text-xs text-success font-medium">
+          <span>✓ {actionNotice}</span>
+          <button
+            type="button"
+            onClick={() => setActionNotice(null)}
+            className="text-navy-600 hover:text-ink font-semibold"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {actionError && (
+        <div className="mb-6 rounded-card border border-danger/30 bg-danger/10 px-4 py-3 flex items-center justify-between gap-3 text-xs text-danger font-medium">
+          <span>⚠️ {actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="text-navy-600 hover:text-ink font-semibold"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Filter Tabs */}
       <div className="mb-6 flex flex-wrap gap-2 border-b border-line pb-3">
-        {(["ALL", "PENDING_REVIEW", "INFO_REQUESTED", "APPROVED", "REJECTED"] as const).map((tab) => (
+        {STATUS_TABS.map((tab) => (
           <button
             key={tab}
             onClick={() => setStatusFilter(tab)}
@@ -169,15 +327,30 @@ export default function AdminResellersQueuePage() {
                       }`}
                     >
                       <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <p className="font-semibold text-ink text-sm">{app.profile.legalName}</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-semibold text-ink text-sm">
+                            {app.profile.storeName || app.profile.legalName}
+                          </p>
                           <StatusBadge status={app.status} />
+                          {app.profile.panNumber && (
+                            <span className="rounded bg-navy-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-navy-700 border border-line">
+                              PAN: {app.profile.panNumber}
+                            </span>
+                          )}
+                          {app.profile.gstRegistered && app.profile.gstin && (
+                            <span className="rounded bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 border border-emerald-200">
+                              GST: {app.profile.gstin}
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-navy-600">
-                          Contact: {app.profile.contactPerson} ({app.profile.contactEmail})
+                          Legal: {app.profile.legalName} • Contact: {app.profile.contactPerson} ({app.profile.contactEmail})
                         </p>
                         <p className="text-[11px] text-navy-400 font-mono">
-                          Categories: {app.categories.join(", ") || "General"} • {app.profile.businessType} ({app.profile.country})
+                          Categories: {app.categories.join(", ") || "General"} •{" "}
+                          {app.profile.pickupCity
+                            ? `${app.profile.pickupCity} (${app.profile.pickupPincode})`
+                            : `${app.profile.businessType} (${app.profile.country})`}
                         </p>
                       </div>
 
@@ -185,9 +358,46 @@ export default function AdminResellersQueuePage() {
                         <span className="text-[11px] font-mono text-navy-400">
                           {new Date(app.createdAt).toLocaleDateString()}
                         </span>
-                        <Button variant="secondary" className="text-xs py-1 px-3">
-                          Review →
-                        </Button>
+                        <div
+                          className="flex items-center gap-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {confirmDeleteId === app.id ? (
+                            <>
+                              <Button
+                                variant="destructive"
+                                loading={deletingId === app.id}
+                                onClick={() => handleDeleteSingle(app.id)}
+                                className="text-xs py-1 px-2.5"
+                              >
+                                Confirm
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                disabled={deletingId === app.id}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="text-xs py-1 px-2.5"
+                              >
+                                Cancel
+                              </Button>
+                            </>
+                          ) : (
+                            <Button
+                              variant="tertiary"
+                              onClick={() => setConfirmDeleteId(app.id)}
+                              className="text-xs py-1 px-2.5 text-danger hover:bg-danger/10"
+                            >
+                              Delete
+                            </Button>
+                          )}
+                          <Button
+                            variant="secondary"
+                            onClick={() => handleOpenDrawer(app)}
+                            className="text-xs py-1 px-3"
+                          >
+                            Review →
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -226,21 +436,95 @@ export default function AdminResellersQueuePage() {
                   </div>
                 )}
 
-                {/* Business Information Summary */}
-                <div className="rounded-card bg-navy-50/60 p-3 text-xs space-y-2 border border-line">
-                  <p className="font-semibold text-navy-900 border-b border-line pb-1">Business Identity</p>
+                {/* Business & Tax KYC Summary */}
+                <div className="rounded-card bg-navy-50/60 p-3 text-xs space-y-1.5 border border-line">
+                  <p className="font-semibold text-navy-900 border-b border-line pb-1">Store &amp; Tax KYC</p>
+                  {selectedApp.profile.storeName && (
+                    <p><span className="text-navy-600">Store Name:</span> {selectedApp.profile.storeName}</p>
+                  )}
+                  <p><span className="text-navy-600">Legal Name:</span> {selectedApp.profile.legalName}</p>
                   <p><span className="text-navy-600">Contact:</span> {selectedApp.profile.contactPerson}</p>
                   <p><span className="text-navy-600">Email:</span> {selectedApp.profile.contactEmail}</p>
                   <p><span className="text-navy-600">Phone:</span> {selectedApp.profile.contactPhone}</p>
                   <p><span className="text-navy-600">Entity / Country:</span> {selectedApp.profile.businessType} ({selectedApp.profile.country})</p>
+                  <p><span className="text-navy-600">PAN:</span> <span className="font-mono font-semibold">{selectedApp.profile.panNumber || "Not provided"}</span></p>
+                  <p>
+                    <span className="text-navy-600">GSTIN:</span>{" "}
+                    <span className="font-mono font-semibold">
+                      {selectedApp.profile.gstRegistered
+                        ? selectedApp.profile.gstin || "Missing"
+                        : "Non-GST / Exempted"}
+                    </span>
+                  </p>
                   <p><span className="text-navy-600">Fulfillment:</span> {selectedApp.profile.fulfillmentMode}</p>
                 </div>
+
+                {/* Pickup & Bank Details */}
+                {(selectedApp.profile.pickupAddressLine1 || selectedApp.profile.bankAccountNumber) && (
+                  <div className="rounded-card bg-paper/70 p-3 text-xs space-y-1.5 border border-line">
+                    <p className="font-semibold text-navy-900 border-b border-line pb-1">Pickup &amp; Settlement Bank</p>
+                    {selectedApp.profile.pickupAddressLine1 && (
+                      <p>
+                        <span className="text-navy-600">Pickup:</span> {selectedApp.profile.pickupAddressLine1},{" "}
+                        {selectedApp.profile.pickupCity}, {selectedApp.profile.pickupState}{" "}
+                        {selectedApp.profile.pickupPincode ? `(${selectedApp.profile.pickupPincode})` : ""}
+                      </p>
+                    )}
+                    {selectedApp.profile.bankAccountNumber && (
+                      <>
+                        <p><span className="text-navy-600">Account Holder:</span> {selectedApp.profile.bankAccountHolder}</p>
+                        <p>
+                          <span className="text-navy-600">Bank / IFSC:</span> {selectedApp.profile.bankName} •{" "}
+                          <span className="font-mono font-semibold">{selectedApp.profile.bankIfscCode}</span>
+                        </p>
+                        <p>
+                          <span className="text-navy-600">Account #:</span>{" "}
+                          <span className="font-mono font-semibold">{selectedApp.profile.bankAccountNumber}</span>
+                        </p>
+                        {selectedApp.profile.upiId && (
+                          <p><span className="text-navy-600">UPI ID:</span> <span className="font-mono">{selectedApp.profile.upiId}</span></p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* Uploaded KYC Documents */}
+                {selectedApp.profile.documents.length > 0 && (
+                  <div className="text-xs space-y-1.5">
+                    <p className="font-semibold text-navy-900">Uploaded KYC Documents:</p>
+                    <div className="space-y-1">
+                      {selectedApp.profile.documents.map((doc) => (
+                        <a
+                          key={doc.id}
+                          href={doc.storageKey}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex items-center justify-between rounded-card border border-line bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-700 hover:bg-navy-50"
+                        >
+                          <span className="uppercase font-mono">{doc.kind.replace(/_/g, " ")}</span>
+                          <span>Open File ↗</span>
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Categories & Description */}
                 <div className="text-xs space-y-1">
                   <p className="font-semibold text-navy-900">Target Categories:</p>
                   <p className="text-navy-600 font-medium">{selectedApp.categories.join(", ") || "None"}</p>
+                  {selectedApp.monthlyVolumeEst && (
+                    <p className="text-[11px] text-navy-500">Est. Monthly Volume: {selectedApp.monthlyVolumeEst} units</p>
+                  )}
                 </div>
+
+                {selectedApp.returnPolicyNote && (
+                  <div className="text-xs space-y-1">
+                    <p className="font-semibold text-navy-900">Seller SLA Commitment:</p>
+                    <p className="text-navy-600 bg-white p-2 rounded border border-line text-[11px]">{selectedApp.returnPolicyNote}</p>
+                  </div>
+                )}
 
                 {selectedApp.businessDescription && (
                   <div className="text-xs space-y-1">
@@ -306,6 +590,39 @@ export default function AdminResellersQueuePage() {
                     >
                       ✕ Reject
                     </Button>
+                  </div>
+
+                  {/* Delete Application Form */}
+                  <div className="pt-2 border-t border-line">
+                    {confirmDeleteId === selectedApp.id ? (
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="destructive"
+                          loading={deletingId === selectedApp.id}
+                          onClick={() => handleDeleteSingle(selectedApp.id)}
+                          className="flex-1 text-xs"
+                        >
+                          Confirm Delete
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          disabled={deletingId === selectedApp.id}
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="text-xs"
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        variant="tertiary"
+                        disabled={decisionLoading}
+                        onClick={() => setConfirmDeleteId(selectedApp.id)}
+                        className="w-full text-xs text-danger hover:bg-danger/10"
+                      >
+                        Delete Application Form
+                      </Button>
+                    )}
                   </div>
                 </div>
 

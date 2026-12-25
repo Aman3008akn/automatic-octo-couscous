@@ -16,7 +16,7 @@ export default async function ProductDetailPage({ params }: { params: { slug: st
           include: { inventory: true },
         },
         resellerProfile: {
-          select: { legalName: true, contactEmail: true, fulfillmentMode: true, country: true },
+          select: { storeName: true, legalName: true, contactEmail: true, fulfillmentMode: true, country: true },
         },
       },
     });
@@ -63,7 +63,7 @@ export default async function ProductDetailPage({ params }: { params: { slug: st
         brand: product.brand,
         condition: product.condition,
         categoryName: product.category.name,
-        resellerName: product.resellerProfile.legalName,
+        resellerName: product.resellerProfile.storeName?.trim() || product.resellerProfile.legalName,
         fulfillmentMode: product.resellerProfile.fulfillmentMode,
         mainVariantId: mainVariant?.id ?? "",
         sku: mainVariant?.sku ?? "",

@@ -74,7 +74,23 @@ export default function ResellerStatusPage() {
     );
   }
 
-  const { status, legalName, contactPerson, contactEmail, categories, submittedAt, decidedAt, rejectionReason } = data;
+  const {
+    status,
+    storeName,
+    legalName,
+    contactPerson,
+    contactEmail,
+    gstRegistered,
+    gstin,
+    panNumber,
+    pickupCity,
+    pickupState,
+    pickupPincode,
+    categories,
+    submittedAt,
+    decidedAt,
+    rejectionReason,
+  } = data;
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
@@ -115,27 +131,31 @@ export default function ResellerStatusPage() {
             </div>
             <CardTitle className="text-2xl font-display">Application Under Review</CardTitle>
             <CardDescription>
-              Your application for <strong>{legalName}</strong> was received on{" "}
+              Your application for <strong>{storeName || legalName}</strong> was received on{" "}
               {submittedAt ? new Date(submittedAt).toLocaleDateString() : "recently"}. Our compliance officers verify business registrations within 24–48 hours.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 pt-2 text-xs text-navy-600">
-            <div className="rounded-card bg-white border border-line p-4 grid grid-cols-2 gap-4">
+            <div className="rounded-card bg-white border border-line p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <p className="font-semibold text-navy-400 uppercase tracking-wider text-[10px]">Contact Person</p>
-                <p className="font-medium text-ink mt-0.5">{contactPerson}</p>
+                <p className="font-semibold text-navy-400 uppercase tracking-wider text-[10px]">Store &amp; Legal Name</p>
+                <p className="font-medium text-ink mt-0.5">{storeName || legalName} ({legalName})</p>
               </div>
               <div>
-                <p className="font-semibold text-navy-400 uppercase tracking-wider text-[10px]">Contact Email</p>
-                <p className="font-medium text-ink mt-0.5">{contactEmail}</p>
+                <p className="font-semibold text-navy-400 uppercase tracking-wider text-[10px]">Contact &amp; Email</p>
+                <p className="font-medium text-ink mt-0.5">{contactPerson} • {contactEmail}</p>
               </div>
               <div>
-                <p className="font-semibold text-navy-400 uppercase tracking-wider text-[10px]">Categories</p>
-                <p className="font-medium text-ink mt-0.5">{categories.join(", ") || "General"}</p>
+                <p className="font-semibold text-navy-400 uppercase tracking-wider text-[10px]">Tax KYC</p>
+                <p className="font-mono font-medium text-ink mt-0.5">
+                  PAN: {panNumber || "N/A"} • GST: {gstRegistered ? gstin || "Provided" : "Exempt"}
+                </p>
               </div>
               <div>
-                <p className="font-semibold text-navy-400 uppercase tracking-wider text-[10px]">Fulfillment Mode</p>
-                <p className="font-medium text-ink mt-0.5 capitalize">{data.fulfillmentMode}</p>
+                <p className="font-semibold text-navy-400 uppercase tracking-wider text-[10px]">Pickup &amp; Categories</p>
+                <p className="font-medium text-ink mt-0.5">
+                  {pickupCity ? `${pickupCity}, ${pickupState} (${pickupPincode})` : categories.join(", ") || "General"}
+                </p>
               </div>
             </div>
           </CardContent>

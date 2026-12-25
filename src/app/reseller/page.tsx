@@ -119,7 +119,7 @@ export default async function ResellerProgramPage() {
               <h3 className="font-semibold text-ink">Submit Application</h3>
             </div>
             <p className="text-xs text-navy-600 leading-relaxed pl-11">
-              Provide business identity, tax documents, contact details, and target product categories.
+              Submit Store Name, PAN/GSTIN KYC, pickup pincode, categories, and bank IFSC details.
             </p>
           </div>
 
@@ -165,19 +165,19 @@ export default async function ResellerProgramPage() {
           <CardContent className="space-y-3 text-sm text-navy-600">
             <div className="flex items-start gap-2">
               <span className="text-success font-bold">✓</span>
-              <p>Registered legal business entity (LLC, Corporation, Sole Proprietorship with Tax ID).</p>
+              <p>Valid PAN Card &amp; GSTIN (for GST-registered sellers) plus active Indian bank account &amp; IFSC.</p>
             </div>
             <div className="flex items-start gap-2">
               <span className="text-success font-bold">✓</span>
-              <p>Proof of authorized distribution or verified product sourcing invoice.</p>
+              <p>Verified warehouse / pickup pincode for courier collection within 48 hours of order placement.</p>
             </div>
             <div className="flex items-start gap-2">
               <span className="text-success font-bold">✓</span>
-              <p>Ability to process and ship customer orders within 48 hours.</p>
+              <p>Pre-delivery Quality Check inspection and 7-day customer delivery SLA.</p>
             </div>
             <div className="flex items-start gap-2">
               <span className="text-success font-bold">✓</span>
-              <p>Agreement to Cartygo&apos;s mandatory 14-day customer return policy.</p>
+              <p>Commitment to Cartygo&apos;s 1-hour cancellation and 72-hour post-delivery replacement &amp; return policy.</p>
             </div>
           </CardContent>
         </Card>

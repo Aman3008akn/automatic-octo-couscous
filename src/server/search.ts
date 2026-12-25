@@ -104,6 +104,7 @@ export async function searchCatalog(params: SearchParams = {}) {
           },
           resellerProfile: {
             select: {
+              storeName: true,
               legalName: true,
               user: { select: { name: true } },
             },
@@ -124,6 +125,7 @@ export async function searchCatalog(params: SearchParams = {}) {
         compareAtCents > priceCents ? Math.round(((compareAtCents - priceCents) / compareAtCents) * 100) : 0;
 
       const sellerName =
+        p.resellerProfile?.storeName?.trim() ||
         p.resellerProfile?.legalName?.trim() ||
         p.resellerProfile?.user?.name?.trim() ||
         "Cartygo Official";

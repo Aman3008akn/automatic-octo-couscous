@@ -114,7 +114,7 @@ export default function AccountPage() {
               </div>
 
               <p className="text-xs text-navy-700 pt-1 font-medium leading-relaxed max-w-sm">
-                Enjoy 14-Day Acceptance, Early Access to Drops & Verified Escrow Protection.
+                Enjoy Delivery Within 7 Days, Pre-Delivery Quality Check &amp; 72-Hour Replacement &amp; Return.
               </p>
 
               <div className="pt-1.5 flex flex-wrap items-center gap-2">
@@ -441,7 +441,7 @@ export default function AccountPage() {
                 <FileText className="w-5 h-5 text-[#0066ff]" />
                 <div>
                   <span className="text-xs font-medium text-slate-900">Terms, Policies and Licenses</span>
-                  <p className="text-[10px] text-slate-500">Cartygo User Agreement, 14-Day Return Policy & Guarantees</p>
+                  <p className="text-[10px] text-slate-500">Cartygo User Agreement, 72-Hr Return Policy, 1-Hr Cancel &amp; QC Guarantees</p>
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-slate-400" />
@@ -618,7 +618,7 @@ export default function AccountPage() {
                     : "border-transparent text-slate-600 hover:text-slate-900"
                 }`}
               >
-                2. 14-Day Returns
+                2. 72-Hr Return &amp; Cancel Rules
               </button>
               <button
                 onClick={() => setActivePolicyTab("authenticity")}
@@ -671,9 +671,9 @@ export default function AccountPage() {
                     Unlike unverified open marketplaces, Cartygo exclusively features vetted distributors and approved merchants who have undergone strict GST, identity, and inventory provenance verification. Cartygo operates as an authorized platform facilitating genuine consumer purchases with escrow-protected settlements.
                   </p>
 
-                  <h3 className="font-bold text-slate-900 text-sm">3. Order Fulfillment & Escrow Protection</h3>
+                  <h3 className="font-bold text-slate-900 text-sm">3. Order Fulfillment, Quality Check &amp; Delivery</h3>
                   <p>
-                    When a buyer purchases an item on Cartygo, the funds are safely held in the Cartygo Escrow vault. Payment is released to the seller only after confirmed delivery and following our mandatory 14-day inspection window.
+                    Every product on Cartygo undergoes mandatory quality verification before dispatch and delivery. Standard orders are scheduled for delivery within 7 calendar days. If any delay occurs, customers can immediately notify Customer Care through My Orders or the Help Desk.
                   </p>
 
                   <h3 className="font-bold text-slate-900 text-sm">4. Prohibited Activities</h3>
@@ -686,23 +686,23 @@ export default function AccountPage() {
               {activePolicyTab === "returns" && (
                 <div className="space-y-3">
                   <div className="bg-amber-50 border border-amber-200 p-3 rounded-xl">
-                    <p className="font-bold text-amber-900">Cartygo Standard 14-Day Return & Refund Guarantee</p>
-                    <p className="text-[11px] text-amber-800">Zero-hassle returns on all verified merchant products.</p>
+                    <p className="font-bold text-amber-900">Cartygo 72-Hour Return &amp; Replacement + 1-Hour Cancellation Policy</p>
+                    <p className="text-[11px] text-amber-800">Mandatory quality check before delivery • Clear timelines on every order.</p>
                   </div>
 
-                  <h3 className="font-bold text-slate-900 text-sm">1. 14-Day Acceptance Window</h3>
+                  <h3 className="font-bold text-slate-900 text-sm">1. 1-Hour Order Cancellation Limit</h3>
                   <p>
-                    Every buyer is entitled to a full 14 calendar days from the date of physical delivery to inspect their purchased items. If the product is defective, misrepresented, damaged in transit, or does not match specifications, a 1-tap return can be initiated through the Cartygo Account portal.
+                    After placing an order, you may cancel it within <strong>1 hour</strong> (60 minutes) from My Orders or Order Details. Once 1 hour has passed, cancellation is locked so pre-delivery quality inspection and dispatch can proceed smoothly.
                   </p>
 
-                  <h3 className="font-bold text-slate-900 text-sm">2. Free Doorstep Reverse Pickup</h3>
+                  <h3 className="font-bold text-slate-900 text-sm">2. 72-Hour Return &amp; Replacement Window</h3>
                   <p>
-                    For all approved return requests, Cartygo Express Logistics or our authorized courier partners will perform free doorstep inspection and reverse pickup. The buyer does not incur any return shipping charges.
+                    Return and replacement requests are accepted strictly within <strong>72 hours</strong> of confirmed delivery. Damaged, defective, or mismatched items can be submitted directly inside My Orders for priority replacement or refund.
                   </p>
 
-                  <h3 className="font-bold text-slate-900 text-sm">3. Instant Escrow Refund</h3>
+                  <h3 className="font-bold text-slate-900 text-sm">3. Quality Check &amp; 7-Day Delivery</h3>
                   <p>
-                    Upon doorstep pickup and QR verification by the delivery executive, the refund is instantly triggered back to the original payment source (UPI, Card, or Cartygo Wallet) within 2 to 4 business hours.
+                    Every order goes through quality checking prior to delivery and is committed to arrive within <strong>7 days</strong>. In case of any delivery delay or concern, notify Customer Care immediately at <span className="font-mono font-semibold">admindesk@cartygo.com</span> or <Link href="/support" className="text-[#0066ff] underline font-bold">/support</Link>.
                   </p>
                 </div>
               )}
@@ -810,16 +810,16 @@ export default function AccountPage() {
 
             <div className="p-4 overflow-y-auto space-y-3 text-xs">
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-                <p className="font-bold text-slate-900">Q: How does Cartygo Buyer Escrow protection work?</p>
+                <p className="font-bold text-slate-900">Q: How do cancellation and 72-hour return/replacement work?</p>
                 <p className="text-slate-600 mt-1">
-                  Your money is securely locked in Cartygo Escrow. The seller is only paid after you receive the product and pass the 14-day inspection window.
+                  Orders can be cancelled only within <strong>1 hour</strong> of placing the order (no cancellation after 1 hour). After delivery, you can request a replacement or return within <strong>72 hours</strong> from My Orders.
                 </p>
               </div>
 
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-                <p className="font-bold text-slate-900">Q: What is the delivery timeframe?</p>
+                <p className="font-bold text-slate-900">Q: What is the delivery timeframe and quality check process?</p>
                 <p className="text-slate-600 mt-1">
-                  Items fulfilled via Cartygo Express Logistics are delivered in 2 business days. Direct seller fulfillment arrives within 3 to 5 business days with real-time SMS tracking.
+                  Every product undergoes a mandatory quality check before delivery, and delivery is completed within <strong>7 days</strong>. If delivery is delayed, please notify Customer Care via My Orders or <Link href="/support" className="text-[#0066ff] underline font-bold">/support</Link>.
                 </p>
               </div>
 
@@ -1002,6 +1002,15 @@ export default function AccountPage() {
                   <span>Email</span>
                 </a>
               </div>
+
+              <Link
+                href="/support"
+                onClick={() => setActiveModal(null)}
+                className="w-full py-2.5 bg-navy-900 text-amber-400 font-bold rounded-xl flex items-center justify-center gap-2 hover:bg-navy-800 transition-colors"
+              >
+                <Headphones className="w-4 h-4" />
+                <span>Open Customer Care / Report Delay or Issue →</span>
+              </Link>
             </div>
           </div>
         </div>

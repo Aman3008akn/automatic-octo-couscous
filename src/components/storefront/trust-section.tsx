@@ -1,38 +1,38 @@
 export function TrustSection() {
   const PILLARS = [
     {
-      title: "Verified sellers.",
-      description: "Every merchant undergoes identity, business tax, and inventory provenance audits before listing.",
+      title: "Quality checked first.",
+      description: "Every product passes mandatory quality verification before dispatch and doorstep delivery.",
     },
     {
-      title: "Transparent pricing.",
-      description: "Direct-from-merchant rates with zero checkout inflation or artificial convenience surcharges.",
+      title: "Delivery within 7 days.",
+      description: "Committed 7-day delivery timeline with instant delay reporting directly to Customer Care.",
     },
     {
-      title: "Protected checkout.",
-      description: "Encrypted payment pipelines with automatic buyer escrow protection until delivery is confirmed.",
+      title: "72-hour return & replacement.",
+      description: "Need an exchange or refund? Submit a replacement or return request within 72 hours of delivery.",
     },
     {
-      title: "Real delivery tracking.",
-      description: "Carrier API integrations providing timestamped transit milestones from warehouse to your doorstep.",
+      title: "1-hour cancel & 24/7 care.",
+      description: "Orders remain cancellable for 1 hour after checkout, backed by dedicated Customer Care support.",
     },
   ];
 
   const METRICS = [
     {
-      value: "98.7%",
-      label: "seller verification",
-      subtext: "Strict KYC & active quality screening",
+      value: "≤ 7 Days",
+      label: "delivery commitment",
+      subtext: "Guaranteed delivery window with delay alerts",
     },
     {
-      value: "24–48h",
-      label: "dispatch average",
-      subtext: "Fast regional warehouse fulfillment",
+      value: "72 Hours",
+      label: "return & replacement",
+      subtext: "Fast post-delivery exchange or refund",
     },
     {
-      value: "₹0",
-      label: "hidden marketplace fees",
-      subtext: "The price you inspect is the price you pay",
+      value: "1 Hour",
+      label: "order cancellation",
+      subtext: "Instant cancellation window after ordering",
     },
   ];
 

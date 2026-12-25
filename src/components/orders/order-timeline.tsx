@@ -4,10 +4,11 @@ import {
   PackageCheck,
   Receipt,
   RotateCcw,
+  ShieldCheck,
   Truck,
   XCircle,
 } from "lucide-react";
-import { formatOrderDate } from "./order-utils";
+import { formatOrderDate, getDeliverySchedule } from "./order-utils";
 
 type StatusLogEntry = {
   id: string;
@@ -18,33 +19,43 @@ type StatusLogEntry = {
 type TimelineProps = {
   status: string;
   createdAt?: string | Date;
+  expectedDeliveryAt?: string | Date | null;
+  qualityCheckedAt?: string | Date | null;
   statusLog?: StatusLogEntry[];
 };
 
-export function OrderTimeline({ status, createdAt, statusLog = [] }: TimelineProps) {
+export function OrderTimeline({
+  status,
+  createdAt,
+  expectedDeliveryAt,
+  qualityCheckedAt,
+  statusLog = [],
+}: TimelineProps) {
   const STEPS = [
-    { key: "PLACED", label: "Order Placed", description: "Order verified", Icon: Receipt },
+    { key: "PLACED", label: "Order Placed", description: "1h cancel window", Icon: Receipt },
     { key: "FULFILLING", label: "Preparing", description: "Packing items", Icon: PackageCheck },
+    { key: "QC", label: "Quality Check", description: "Pre-delivery check", Icon: ShieldCheck },
     { key: "SHIPPED", label: "Shipped", description: "In transit", Icon: Truck },
-    { key: "DELIVERED", label: "Delivered", description: "At doorstep", Icon: Home },
+    { key: "DELIVERED", label: "Delivered", description: "Within 7 days", Icon: Home },
   ];
 
+  const isQualityChecked = Boolean(qualityCheckedAt);
   let currentStep = 0;
   let isCancelled = false;
 
   switch (status) {
     case "PENDING_PAYMENT":
     case "PAID":
-      currentStep = 0;
+      currentStep = isQualityChecked ? 2 : 0;
       break;
     case "FULFILLING":
-      currentStep = 1;
+      currentStep = isQualityChecked ? 2 : 1;
       break;
     case "SHIPPED":
-      currentStep = 2;
+      currentStep = 3;
       break;
     case "DELIVERED":
-      currentStep = 3;
+      currentStep = 4;
       break;
     case "CANCELLED":
     case "REFUNDED":
@@ -88,9 +99,17 @@ export function OrderTimeline({ status, createdAt, statusLog = [] }: TimelinePro
     );
   }
 
+  const schedule = createdAt
+    ? getDeliverySchedule(status, createdAt, expectedDeliveryAt)
+    : null;
+  const expectedDateStr = schedule
+    ? formatOrderDate(schedule.expectedDeliveryAt, false)
+    : null;
+
   const stepDates = [
     logTimestamp(["PAID", "PENDING_PAYMENT"]) || formatOrderDate(createdAt, true),
     logTimestamp(["FULFILLING"]),
+    qualityCheckedAt ? `Passed ${formatOrderDate(qualityCheckedAt, false)}` : null,
     logTimestamp(["SHIPPED"]),
     logTimestamp(["DELIVERED"]),
   ];
@@ -98,33 +117,49 @@ export function OrderTimeline({ status, createdAt, statusLog = [] }: TimelinePro
   const progressPct = (currentStep / (STEPS.length - 1)) * 100;
 
   return (
-    <div className="rounded-2xl border border-line bg-white p-5 sm:p-7 shadow-sm">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+    <div className="rounded-2xl border border-line bg-white p-5 sm:p-7 shadow-sm space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <span className="text-[11px] font-mono font-semibold uppercase tracking-widest text-amber-600">
-            Fulfillment Progress
+            Quality Checked • 7-Day Delivery Promise
           </span>
           <h3 className="font-display text-lg font-bold text-ink">Order Tracking</h3>
         </div>
-        <span className="rounded-full bg-navy-50 px-3 py-1 text-xs font-semibold text-navy-600 border border-line">
-          Step {currentStep + 1} of {STEPS.length}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {expectedDateStr && status !== "DELIVERED" && (
+            <span
+              className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                schedule?.isOverdue
+                  ? "border-danger/30 bg-danger/10 text-danger"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-800"
+              }`}
+            >
+              {schedule?.isOverdue
+                ? `Past 7-day promise (${expectedDateStr}) — Notify us`
+                : `Delivery by ${expectedDateStr} (within 7 days)`}
+            </span>
+          )}
+          <span className="rounded-full bg-navy-50 px-3 py-1 text-xs font-semibold text-navy-600 border border-line">
+            Step {currentStep + 1} of {STEPS.length}
+          </span>
+        </div>
       </div>
 
       {/* Desktop horizontal stepper */}
-      <div className="hidden sm:block">
-        <div className="relative mx-8 mb-3">
+      <div className="hidden sm:block pt-1">
+        <div className="relative mx-6 mb-3">
           <div className="absolute left-0 right-0 top-5 h-1 rounded-full bg-navy-50" />
           <div
             className="absolute left-0 top-5 h-1 rounded-full bg-success transition-all duration-500"
             style={{ width: `${progressPct}%` }}
           />
-          <div className="relative z-10 grid grid-cols-4">
+          <div className="relative z-10 grid grid-cols-5 gap-2">
             {STEPS.map((step, idx) => {
               const Icon = step.Icon;
-              const isCompleted = idx < currentStep;
-              const isCurrent = idx === currentStep;
-              const isReached = idx <= currentStep;
+              const isCompleted =
+                idx < currentStep || (idx === 2 && isQualityChecked && currentStep >= 2);
+              const isCurrent = idx === currentStep && !isCompleted;
+              const isReached = idx <= currentStep || isCompleted;
               const dateLabel = stepDates[idx];
 
               return (
@@ -138,7 +173,11 @@ export function OrderTimeline({ status, createdAt, statusLog = [] }: TimelinePro
                         : "border-line bg-white text-navy-300"
                     }`}
                   >
-                    {isCompleted ? <Check className="h-4 w-4 stroke-[2.5]" /> : <Icon className="h-4 w-4" />}
+                    {isCompleted ? (
+                      <Check className="h-4 w-4 stroke-[2.5]" />
+                    ) : (
+                      <Icon className="h-4 w-4" />
+                    )}
                   </div>
                   <p
                     className={`mt-2.5 text-xs font-bold ${
@@ -161,9 +200,10 @@ export function OrderTimeline({ status, createdAt, statusLog = [] }: TimelinePro
       <div className="space-y-4 sm:hidden">
         {STEPS.map((step, idx) => {
           const Icon = step.Icon;
-          const isCompleted = idx < currentStep;
-          const isCurrent = idx === currentStep;
-          const isReached = idx <= currentStep;
+          const isCompleted =
+            idx < currentStep || (idx === 2 && isQualityChecked && currentStep >= 2);
+          const isCurrent = idx === currentStep && !isCompleted;
+          const isReached = idx <= currentStep || isCompleted;
           const dateLabel = stepDates[idx];
 
           return (
@@ -178,17 +218,25 @@ export function OrderTimeline({ status, createdAt, statusLog = [] }: TimelinePro
                       : "border-line bg-white text-navy-300"
                   }`}
                 >
-                  {isCompleted ? <Check className="h-4 w-4 stroke-[2.5]" /> : <Icon className="h-4 w-4" />}
+                  {isCompleted ? (
+                    <Check className="h-4 w-4 stroke-[2.5]" />
+                  ) : (
+                    <Icon className="h-4 w-4" />
+                  )}
                 </div>
                 {idx < STEPS.length - 1 && (
-                  <div className={`mt-1 h-5 w-0.5 ${isCompleted ? "bg-success" : "bg-line"}`} />
+                  <div
+                    className={`mt-1 h-5 w-0.5 ${isCompleted ? "bg-success" : "bg-line"}`}
+                  />
                 )}
               </div>
               <div className="pt-1">
                 <p className={`text-xs font-bold ${isReached ? "text-ink" : "text-navy-300"}`}>
                   {step.label}
                 </p>
-                <p className="text-[11px] text-navy-400">{dateLabel || step.description}</p>
+                <p className="text-[11px] text-navy-400">
+                  {dateLabel || step.description}
+                </p>
               </div>
             </div>
           );

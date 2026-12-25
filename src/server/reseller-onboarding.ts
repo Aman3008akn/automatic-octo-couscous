@@ -1,31 +1,82 @@
 "use server";
 
-import { z } from "zod";
+import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/authz";
-import type { ResellerStatus } from "@prisma/client";
+import {
+  DEFAULT_SELLER_SLA_NOTE,
+  resellerApplicationSchema,
+  type ResellerApplicationInput,
+} from "@/lib/reseller-onboarding-schema";
+import type { Prisma, ResellerStatus, Role } from "@prisma/client";
 
-// Input schema for reseller application
-const resellerApplicationSchema = z.object({
-  legalName: z.string().min(2, "Legal business name is required."),
-  contactPerson: z.string().min(2, "Contact person name is required."),
-  contactEmail: z.string().email("Valid contact email is required."),
-  contactPhone: z.string().min(6, "Valid phone number is required."),
-  country: z.string().min(2, "Country code/name is required."),
-  businessType: z.string().min(2, "Business type is required."),
-  fulfillmentMode: z.enum(["reseller", "cartygo", "cartigo"]),
-  categories: z.array(z.string()).min(1, "Select at least one category."),
-  monthlyVolumeEst: z.number().int().positive().optional(),
-  returnPolicyNote: z.string().max(1000).optional(),
-  businessDescription: z.string().max(2000).optional(),
-  agreedToTerms: z.boolean().refine((val) => val === true, "You must agree to reseller terms."),
-});
-
-export type ResellerApplicationInput = z.infer<typeof resellerApplicationSchema>;
+export type { ResellerApplicationInput };
 
 export type ApplicationResult =
   | { ok: true; status: ResellerStatus; applicationId: string }
   | { ok: false; error: string; code?: string };
+
+const PRESERVED_STAFF_OR_SELLER_ROLES = new Set<Role>([
+  "ADMIN",
+  "SUPER_ADMIN",
+  "MODERATOR",
+  "SUPPORT",
+  "FINANCE",
+  "APPROVED_RESELLER",
+]);
+
+function buildProfilePayload(
+  input: Partial<ResellerApplicationInput>,
+  fallback: { email: string; name: string },
+  nextStatus: ResellerStatus
+) {
+  const gstRegistered = Boolean(input.gstRegistered);
+  const cleanGstin = gstRegistered ? input.gstin?.trim().toUpperCase() || null : null;
+  const cleanPan = input.panNumber?.trim().toUpperCase() || null;
+
+  return {
+    storeName: input.storeName?.trim() || input.legalName?.trim() || "Seller Store",
+    legalName: input.legalName?.trim() || "Draft Business",
+    contactPerson: input.contactPerson?.trim() || fallback.name || "Draft Contact",
+    contactEmail: input.contactEmail?.trim() || fallback.email || "",
+    contactPhone: input.contactPhone?.trim() || "",
+    country: input.country?.trim() || "IN",
+    businessType: input.businessType?.trim() || "Sole Proprietorship / Individual",
+    gstRegistered,
+    gstin: cleanGstin,
+    panNumber: cleanPan,
+    pickupAddressLine1: input.pickupAddressLine1?.trim() || null,
+    pickupCity: input.pickupCity?.trim() || null,
+    pickupState: input.pickupState?.trim() || null,
+    pickupPincode: input.pickupPincode?.trim() || null,
+    bankAccountHolder: input.bankAccountHolder?.trim() || null,
+    bankName: input.bankName?.trim() || null,
+    bankAccountNumber: input.bankAccountNumber?.trim() || null,
+    bankIfscCode: input.bankIfscCode?.trim().toUpperCase() || null,
+    upiId: input.upiId?.trim() || null,
+    fulfillmentMode: input.fulfillmentMode ?? "reseller",
+    status: nextStatus,
+  };
+}
+
+async function syncResellerDocuments(
+  tx: Prisma.TransactionClient,
+  resellerProfileId: string,
+  documents?: ResellerApplicationInput["documents"]
+) {
+  if (!documents || documents.length === 0) return;
+  const kinds = documents.map((d) => d.kind);
+  await tx.resellerDocument.deleteMany({
+    where: { resellerProfileId, kind: { in: kinds } },
+  });
+  await tx.resellerDocument.createMany({
+    data: documents.map((d) => ({
+      resellerProfileId,
+      kind: d.kind,
+      storageKey: d.storageKey,
+    })),
+  });
+}
 
 /**
  * Fetch profile and status for the current session user.
@@ -43,6 +94,9 @@ export async function getMyResellerStatus() {
         orderBy: { createdAt: "desc" },
         take: 1,
       },
+      documents: {
+        orderBy: { uploadedAt: "desc" },
+      },
       statusLog: {
         orderBy: { createdAt: "desc" },
         take: 5,
@@ -51,21 +105,44 @@ export async function getMyResellerStatus() {
   });
 
   if (!profile) {
-    return { hasProfile: false };
+    return { hasProfile: false as const };
   }
 
   const latestApp = profile.applications[0] ?? null;
 
   return {
-    hasProfile: true,
+    hasProfile: true as const,
     profileId: profile.id,
     role: session.user.role,
     status: profile.status,
+    storeName: profile.storeName ?? profile.legalName,
     legalName: profile.legalName,
     contactPerson: profile.contactPerson,
     contactEmail: profile.contactEmail,
+    contactPhone: profile.contactPhone,
+    country: profile.country,
+    businessType: profile.businessType,
+    gstRegistered: profile.gstRegistered,
+    gstin: profile.gstin,
+    panNumber: profile.panNumber,
+    pickupAddressLine1: profile.pickupAddressLine1,
+    pickupCity: profile.pickupCity,
+    pickupState: profile.pickupState,
+    pickupPincode: profile.pickupPincode,
+    bankAccountHolder: profile.bankAccountHolder,
+    bankName: profile.bankName,
+    bankAccountNumber: profile.bankAccountNumber,
+    bankIfscCode: profile.bankIfscCode,
+    upiId: profile.upiId,
     fulfillmentMode: profile.fulfillmentMode,
     categories: latestApp?.categories ?? [],
+    monthlyVolumeEst: latestApp?.monthlyVolumeEst ?? null,
+    returnPolicyNote: latestApp?.returnPolicyNote ?? DEFAULT_SELLER_SLA_NOTE,
+    businessDescription: latestApp?.businessDescription ?? "",
+    documents: profile.documents.map((d) => ({
+      kind: d.kind,
+      storageKey: d.storageKey,
+    })),
     submittedAt: latestApp?.submittedAt ?? null,
     decidedAt: latestApp?.decidedAt ?? null,
     // EXPLICIT PRIVACY RULE: Only return rejectionReason if REJECTED. Never return internalNotes!
@@ -98,7 +175,7 @@ export async function getResellerDashboardData() {
         isAuthorized: false,
         status: profile?.status ?? "RESELLER_APPLICANT",
         role: userRole,
-        legalName: profile?.legalName ?? session.user.name ?? "Seller",
+        legalName: profile?.storeName ?? profile?.legalName ?? session.user.name ?? "Seller",
         activeProductsCount: 0,
         pendingProductsCount: 0,
         ordersCount: 0,
@@ -134,7 +211,7 @@ export async function getResellerDashboardData() {
       isAuthorized: true,
       status: profile?.status ?? "APPROVED",
       role: userRole,
-      legalName: profile?.legalName ?? session.user.name ?? "Verified Partner",
+      legalName: profile?.storeName ?? profile?.legalName ?? session.user.name ?? "Verified Partner",
       fulfillmentMode: profile?.fulfillmentMode ?? "reseller",
       activeProductsCount,
       pendingProductsCount,
@@ -167,83 +244,83 @@ export async function getResellerDashboardData() {
 }
 
 /**
- * Save draft reseller application.
+ * Save draft reseller application (preserves INFO_REQUESTED/DRAFT state and staff roles).
  */
-export async function saveResellerApplicationDraft(input: Partial<ResellerApplicationInput>): Promise<ApplicationResult> {
+export async function saveResellerApplicationDraft(
+  input: Partial<ResellerApplicationInput>
+): Promise<ApplicationResult> {
   try {
     const session = await requireSession();
     const userId = session.user.id;
 
-    const existingProfile = await prisma.resellerProfile.findUnique({ where: { userId } });
+    const existingProfile = await prisma.resellerProfile.findUnique({
+      where: { userId },
+    });
     if (existingProfile?.status === "APPROVED" || session.user.role === "APPROVED_RESELLER") {
       return { ok: false, error: "Your reseller account is already verified and approved." };
     }
 
+    const nextProfileStatus: ResellerStatus =
+      existingProfile?.status === "INFO_REQUESTED" ? "INFO_REQUESTED" : "DRAFT";
+
+    const profileFields = buildProfilePayload(
+      input,
+      { email: session.user.email ?? "", name: session.user.name ?? "" },
+      nextProfileStatus
+    );
+
     const result = await prisma.$transaction(async (tx) => {
-      // 1. Create or update profile
       const profile = await tx.resellerProfile.upsert({
         where: { userId },
-        update: {
-          legalName: input.legalName ?? "Draft Business",
-          contactPerson: input.contactPerson ?? session.user.name ?? "Draft Contact",
-          contactEmail: input.contactEmail ?? session.user.email ?? "",
-          contactPhone: input.contactPhone ?? "",
-          country: input.country ?? "IN",
-          businessType: input.businessType ?? "LLC",
-          fulfillmentMode: input.fulfillmentMode ?? "reseller",
-          status: "DRAFT",
-        },
+        update: profileFields,
         create: {
           userId,
-          legalName: input.legalName ?? "Draft Business",
-          contactPerson: input.contactPerson ?? session.user.name ?? "Draft Contact",
-          contactEmail: input.contactEmail ?? session.user.email ?? "",
-          contactPhone: input.contactPhone ?? "",
-          country: input.country ?? "IN",
-          businessType: input.businessType ?? "LLC",
-          fulfillmentMode: input.fulfillmentMode ?? "reseller",
-          status: "DRAFT",
+          ...profileFields,
         },
       });
 
-      // 2. Ensure user role is updated to RESELLER_APPLICANT
-      await tx.user.update({
-        where: { id: userId },
-        data: { role: "RESELLER_APPLICANT" },
-      });
-
-      // 3. Create or update application draft
-      const existingApp = await tx.resellerApplication.findFirst({
-        where: { resellerProfileId: profile.id, status: "DRAFT" },
-      });
-
-      let app;
-      if (existingApp) {
-        app = await tx.resellerApplication.update({
-          where: { id: existingApp.id },
-          data: {
-            categories: input.categories ?? [],
-            monthlyVolumeEst: input.monthlyVolumeEst ?? null,
-            returnPolicyNote: input.returnPolicyNote ?? null,
-            businessDescription: input.businessDescription ?? null,
-          },
-        });
-      } else {
-        app = await tx.resellerApplication.create({
-          data: {
-            resellerProfileId: profile.id,
-            status: "DRAFT",
-            categories: input.categories ?? [],
-            monthlyVolumeEst: input.monthlyVolumeEst ?? null,
-            returnPolicyNote: input.returnPolicyNote ?? null,
-            businessDescription: input.businessDescription ?? null,
-          },
+      if (!PRESERVED_STAFF_OR_SELLER_ROLES.has(session.user.role)) {
+        await tx.user.update({
+          where: { id: userId },
+          data: { role: "RESELLER_APPLICANT" },
         });
       }
+
+      await syncResellerDocuments(tx, profile.id, input.documents);
+
+      const existingApp = await tx.resellerApplication.findFirst({
+        where: {
+          resellerProfileId: profile.id,
+          status: { in: ["DRAFT", "INFO_REQUESTED"] },
+        },
+        orderBy: { createdAt: "desc" },
+      });
+
+      const appData = {
+        status: nextProfileStatus,
+        categories: input.categories ?? [],
+        monthlyVolumeEst: input.monthlyVolumeEst ?? null,
+        returnPolicyNote: input.returnPolicyNote ?? DEFAULT_SELLER_SLA_NOTE,
+        businessDescription: input.businessDescription ?? null,
+      };
+
+      const app = existingApp
+        ? await tx.resellerApplication.update({
+            where: { id: existingApp.id },
+            data: appData,
+          })
+        : await tx.resellerApplication.create({
+            data: {
+              resellerProfileId: profile.id,
+              ...appData,
+            },
+          });
 
       return { profile, app };
     });
 
+    revalidatePath("/reseller");
+    revalidatePath("/reseller/status");
     return { ok: true, status: result.profile.status, applicationId: result.app.id };
   } catch (error: any) {
     console.error("saveResellerApplicationDraft error:", error);
@@ -258,9 +335,11 @@ export async function saveResellerApplicationDraft(input: Partial<ResellerApplic
 }
 
 /**
- * Submit reseller application for admin review.
+ * Submit complete Flipkart/Amazon-style reseller onboarding application for admin review.
  */
-export async function submitResellerApplication(input: ResellerApplicationInput): Promise<ApplicationResult> {
+export async function submitResellerApplication(
+  input: ResellerApplicationInput
+): Promise<ApplicationResult> {
   try {
     const session = await requireSession();
     const userId = session.user.id;
@@ -275,98 +354,78 @@ export async function submitResellerApplication(input: ResellerApplicationInput)
 
     const existing = await prisma.resellerProfile.findUnique({ where: { userId } });
     if (existing?.status === "APPROVED" || session.user.role === "APPROVED_RESELLER") {
-      return { ok: false, error: "Your reseller account is already verified and approved. You can access your seller dashboard directly." };
+      return {
+        ok: false,
+        error: "Your reseller account is already verified and approved. You can access your seller dashboard directly.",
+      };
     }
 
-    const result = await prisma.$transaction(async (tx) => {
-      // 0. Detect existing status before upsert to avoid hardcoded DRAFT
-      const existingProfile = await tx.resellerProfile.findUnique({
-        where: { userId },
-      });
-      const previousStatus = existingProfile?.status ?? "DRAFT";
+    const profileFields = buildProfilePayload(
+      data,
+      { email: session.user.email ?? "", name: session.user.name ?? "" },
+      "PENDING_REVIEW"
+    );
 
-      // 1. Upsert Reseller Profile
+    const result = await prisma.$transaction(async (tx) => {
+      const previousStatus = existing?.status ?? "DRAFT";
+
       const profile = await tx.resellerProfile.upsert({
         where: { userId },
-        update: {
-          legalName: data.legalName,
-          contactPerson: data.contactPerson,
-          contactEmail: data.contactEmail,
-          contactPhone: data.contactPhone,
-          country: data.country,
-          businessType: data.businessType,
-          fulfillmentMode: data.fulfillmentMode,
-          status: "PENDING_REVIEW",
-        },
+        update: profileFields,
         create: {
           userId,
-          legalName: data.legalName,
-          contactPerson: data.contactPerson,
-          contactEmail: data.contactEmail,
-          contactPhone: data.contactPhone,
-          country: data.country,
-          businessType: data.businessType,
-          fulfillmentMode: data.fulfillmentMode,
-          status: "PENDING_REVIEW",
+          ...profileFields,
         },
       });
 
-      // 2. Update user role to RESELLER_APPLICANT
-      await tx.user.update({
-        where: { id: userId },
-        data: { role: "RESELLER_APPLICANT" },
-      });
-
-      // 3. Update existing DRAFT application if present, otherwise create new
-      const existingApp = await tx.resellerApplication.findFirst({
-        where: {
-          resellerProfileId: profile.id,
-          status: "DRAFT",
-        },
-        orderBy: {
-          createdAt: "desc",
-        },
-      });
-
-      let app;
-      if (existingApp) {
-        app = await tx.resellerApplication.update({
-          where: { id: existingApp.id },
-          data: {
-            status: "PENDING_REVIEW",
-            categories: data.categories,
-            monthlyVolumeEst: data.monthlyVolumeEst ?? null,
-            returnPolicyNote: data.returnPolicyNote ?? null,
-            businessDescription: data.businessDescription ?? null,
-            submittedAt: new Date(),
-          },
-        });
-      } else {
-        app = await tx.resellerApplication.create({
-          data: {
-            resellerProfileId: profile.id,
-            status: "PENDING_REVIEW",
-            categories: data.categories,
-            monthlyVolumeEst: data.monthlyVolumeEst ?? null,
-            returnPolicyNote: data.returnPolicyNote ?? null,
-            businessDescription: data.businessDescription ?? null,
-            submittedAt: new Date(),
-          },
+      if (!PRESERVED_STAFF_OR_SELLER_ROLES.has(session.user.role)) {
+        await tx.user.update({
+          where: { id: userId },
+          data: { role: "RESELLER_APPLICANT" },
         });
       }
 
-      // 4. Record status history with dynamic previous status
+      await syncResellerDocuments(tx, profile.id, data.documents);
+
+      const existingApp = await tx.resellerApplication.findFirst({
+        where: {
+          resellerProfileId: profile.id,
+          status: { in: ["DRAFT", "INFO_REQUESTED"] },
+        },
+        orderBy: { createdAt: "desc" },
+      });
+
+      const appData = {
+        status: "PENDING_REVIEW" as ResellerStatus,
+        categories: data.categories,
+        monthlyVolumeEst: data.monthlyVolumeEst ?? null,
+        returnPolicyNote: data.returnPolicyNote || DEFAULT_SELLER_SLA_NOTE,
+        businessDescription: data.businessDescription ?? null,
+        submittedAt: new Date(),
+      };
+
+      const app = existingApp
+        ? await tx.resellerApplication.update({
+            where: { id: existingApp.id },
+            data: appData,
+          })
+        : await tx.resellerApplication.create({
+            data: {
+              resellerProfileId: profile.id,
+              ...appData,
+            },
+          });
+
       await tx.resellerStatusHistory.create({
         data: {
           resellerProfileId: profile.id,
           fromStatus: previousStatus,
           toStatus: "PENDING_REVIEW",
           actorUserId: userId,
-          reason: "Application submitted by reseller",
+          reason: "Application submitted by seller",
         },
       });
 
-      // 5. Create Audit Log with dynamic before/after and agreedToTerms recorded
       await tx.auditLog.create({
         data: {
           actorUserId: userId,
@@ -376,6 +435,8 @@ export async function submitResellerApplication(input: ResellerApplicationInput)
           beforeJson: { status: previousStatus },
           afterJson: {
             status: "PENDING_REVIEW",
+            storeName: data.storeName,
+            gstRegistered: data.gstRegistered,
             agreedToTerms: data.agreedToTerms,
           },
         },
@@ -383,6 +444,11 @@ export async function submitResellerApplication(input: ResellerApplicationInput)
 
       return { profile, app };
     });
+
+    revalidatePath("/admin");
+    revalidatePath("/admin/resellers");
+    revalidatePath("/reseller");
+    revalidatePath("/reseller/status");
 
     return { ok: true, status: result.profile.status, applicationId: result.app.id };
   } catch (error: any) {

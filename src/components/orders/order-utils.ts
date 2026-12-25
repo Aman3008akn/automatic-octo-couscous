@@ -1,7 +1,26 @@
-export const CANCELLABLE_ORDER_STATUSES = ["PENDING_PAYMENT", "PAID", "FULFILLING"] as const;
+import {
+  CANCELLABLE_ORDER_STATUSES,
+  formatRemainingDuration,
+  getCancellationStatus,
+  getDeliveredTimestamp,
+  getDeliverySchedule,
+  getReturnReplacementStatus,
+} from "@/lib/order-policies";
 
-export function isOrderCancellable(status: string): boolean {
-  return (CANCELLABLE_ORDER_STATUSES as readonly string[]).includes(status);
+export {
+  CANCELLABLE_ORDER_STATUSES,
+  formatRemainingDuration,
+  getCancellationStatus,
+  getDeliveredTimestamp,
+  getDeliverySchedule,
+  getReturnReplacementStatus,
+};
+
+export function isOrderCancellable(
+  status: string,
+  createdAt?: string | Date | null
+): boolean {
+  return getCancellationStatus(status, createdAt).allowed;
 }
 
 export function formatOrderINR(cents: number): string {

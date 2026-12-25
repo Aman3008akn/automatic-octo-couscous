@@ -2,7 +2,12 @@
 
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/authz";
-import { revalidatePath } from "next/cache";
+import { ORDER_DELIVERY_MS } from "@/lib/order-policies";
+import {
+  requiresPreDeliveryQualityCheck,
+  restoreOrderStockInTx,
+  revalidateOrderPaths,
+} from "./order-guards";
 import type { OrderStatus } from "@prisma/client";
 import {
   resolveOrderNotificationRecipient,
@@ -11,7 +16,7 @@ import {
 } from "@/lib/email";
 
 export async function getAllOrdersAdmin() {
-  await requireRole(["ADMIN", "SUPER_ADMIN"]);
+  await requireRole(["ADMIN", "SUPER_ADMIN", "SUPPORT"]);
 
   const orders = await prisma.order.findMany({
     include: {
@@ -22,6 +27,15 @@ export async function getAllOrdersAdmin() {
         },
       },
       items: true,
+      afterSalesRequests: {
+        orderBy: { requestedAt: "desc" },
+        take: 1,
+      },
+      supportTickets: {
+        where: { category: "DELIVERY_DELAY" },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+      },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -33,10 +47,16 @@ export async function getAllOrdersAdmin() {
     status: o.status,
     totalCents: o.totalCents,
     createdAt: o.createdAt,
-    paymentMethod: (o as any).paymentMethod,
-    shippingAddress: (o as any).shippingAddress,
+    expectedDeliveryAt:
+      o.expectedDeliveryAt ?? new Date(o.createdAt.getTime() + ORDER_DELIVERY_MS),
+    qualityCheckedAt: o.qualityCheckedAt,
+    qualityCheckNotes: o.qualityCheckNotes,
+    paymentMethod: o.paymentMethod,
+    shippingAddress: o.shippingAddress as Record<string, unknown> | null,
     user: o.user,
     itemsCount: o.items.reduce((acc, item) => acc + item.quantity, 0),
+    latestAfterSales: o.afterSalesRequests[0] ?? null,
+    latestDelayTicket: o.supportTickets[0] ?? null,
   }));
 }
 
@@ -62,32 +82,50 @@ export async function updateOrderStatusAdmin(orderId: string, newStatus: OrderSt
     return { ok: true, emailSent: false };
   }
 
+  if (requiresPreDeliveryQualityCheck(newStatus, order.qualityCheckedAt)) {
+    return {
+      ok: false,
+      error:
+        "Verify Pre-Delivery Quality Check first before marking this order as SHIPPED or DELIVERED.",
+    };
+  }
+
   try {
-    await prisma.$transaction(async (tx) => {
-      await tx.order.update({
-        where: { id: orderId },
-        data: { status: newStatus },
-      });
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.order.update({
+          where: { id: orderId },
+          data: { status: newStatus },
+        });
 
-      await tx.orderStatusHistory.create({
-        data: {
-          orderId,
-          fromStatus: order.status,
-          toStatus: newStatus,
-          actorUserId: session.user.id,
-        },
-      });
+        if (
+          newStatus === "CANCELLED" &&
+          !["CANCELLED", "REFUNDED", "DELIVERED"].includes(order.status)
+        ) {
+          await restoreOrderStockInTx(tx, orderId);
+        }
 
-      await tx.auditLog.create({
-        data: {
-          actorUserId: session.user.id,
-          action: `admin.order_status_update`,
-          entityType: "Order",
-          entityId: orderId,
-          afterJson: { status: newStatus },
-        },
-      });
-    });
+        await tx.orderStatusHistory.create({
+          data: {
+            orderId,
+            fromStatus: order.status,
+            toStatus: newStatus,
+            actorUserId: session.user.id,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            actorUserId: session.user.id,
+            action: `admin.order_status_update`,
+            entityType: "Order",
+            entityId: orderId,
+            afterJson: { status: newStatus },
+          },
+        });
+      },
+      { maxWait: 5000, timeout: 15000 }
+    );
 
     // Spontaneously dispatch notification email when status changes (especially DELIVERED, SHIPPED, CANCELLED)
     const { recipientEmail, customerName } = resolveOrderNotificationRecipient(order);
@@ -124,9 +162,7 @@ export async function updateOrderStatusAdmin(orderId: string, newStatus: OrderSt
       emailWarning = "No recipient email found on this order.";
     }
 
-    revalidatePath("/admin/orders");
-    revalidatePath("/orders");
-    revalidatePath(`/orders/${order.orderNumber}`);
+    revalidateOrderPaths(order.orderNumber);
     return { ok: true, emailSent, emailWarning };
   } catch (error) {
     return { ok: false, error: (error as Error).message };

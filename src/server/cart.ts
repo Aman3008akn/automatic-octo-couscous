@@ -87,7 +87,7 @@ export async function getCart() {
         product: {
           include: {
             images: { take: 1, orderBy: { sortOrder: "asc" } },
-            resellerProfile: { select: { legalName: true, id: true, fulfillmentMode: true, status: true } },
+            resellerProfile: { select: { storeName: true, legalName: true, id: true, fulfillmentMode: true, status: true } },
           },
         },
         inventory: true,
@@ -128,7 +128,7 @@ export async function getCart() {
       title: v?.product.title ?? "Product",
       brand: v?.product.brand ?? "",
       imageUrl: v?.product.images[0]?.url ?? null,
-      resellerName: v?.product.resellerProfile.legalName ?? "Verified Reseller",
+      resellerName: v?.product.resellerProfile.storeName?.trim() || v?.product.resellerProfile.legalName || "Cartygo Official",
       resellerProfileId: v?.product.resellerProfile.id ?? "",
       availableStock: v?.inventory?.available ?? 0,
       compareAtCents: v?.compareAtCents ?? line.regularPriceCents,

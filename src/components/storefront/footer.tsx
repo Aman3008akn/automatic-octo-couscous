@@ -64,10 +64,10 @@ export function Footer() {
           <div className="space-y-4">
             <h3 className="font-bold text-white text-sm uppercase tracking-wider">Let Us Help You</h3>
             <ul className="space-y-2.5 text-xs text-navy-300 font-medium">
-              <li><Link href="/orders" className="hover:text-amber-400 transition-colors">Your Account</Link></li>
-              <li><Link href="/orders" className="hover:text-amber-400 transition-colors">Returns Center</Link></li>
-              <li><Link href="#" className="hover:text-amber-400 transition-colors">100% Purchase Protection</Link></li>
-              <li><Link href="#" className="hover:text-amber-400 transition-colors">Help & Support</Link></li>
+              <li><Link href="/account" className="hover:text-amber-400 transition-colors">Your Account</Link></li>
+              <li><Link href="/orders" className="hover:text-amber-400 transition-colors">72-Hr Returns &amp; Replacements</Link></li>
+              <li><Link href="/support?category=DELIVERY_DELAY" className="hover:text-amber-400 transition-colors">Report Delivery Delay</Link></li>
+              <li><Link href="/support" className="hover:text-amber-400 transition-colors">Customer Care &amp; Support</Link></li>
               <li><a href="#cartygo-app-download" className="text-amber-400 font-bold hover:underline flex items-center gap-1"><span>📱</span> Download Mobile App</a></li>
             </ul>
           </div>

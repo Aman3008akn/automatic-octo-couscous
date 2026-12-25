@@ -2,15 +2,8 @@
 
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/authz";
+import { buildResellerApplicationWhere } from "@/lib/reseller-application-filters";
 import type { ResellerStatus } from "@prisma/client";
-
-function tryParseJson(val: string) {
-  try {
-    return JSON.parse(val);
-  } catch {
-    return [];
-  }
-}
 
 /**
  * Fetch reseller applications for admin review queue with filtering and search.
@@ -19,21 +12,7 @@ export async function getAdminResellerApplications(statusFilter?: ResellerStatus
   try {
     await requireRole(["ADMIN", "SUPER_ADMIN"]);
 
-    const whereClause: Record<string, unknown> = {};
-
-    if (statusFilter && statusFilter !== "ALL") {
-      whereClause.status = statusFilter;
-    }
-
-    if (searchQuery && searchQuery.trim().length > 0) {
-      const q = searchQuery.trim();
-      whereClause.OR = [
-        { resellerProfile: { legalName: { contains: q, mode: "insensitive" } } },
-        { resellerProfile: { contactEmail: { contains: q, mode: "insensitive" } } },
-        { resellerProfile: { contactPerson: { contains: q, mode: "insensitive" } } },
-        { id: { contains: q, mode: "insensitive" } },
-      ];
-    }
+    const whereClause = buildResellerApplicationWhere(statusFilter, searchQuery);
 
     const applications = await prisma.resellerApplication.findMany({
       where: whereClause,
@@ -68,12 +47,25 @@ export async function getAdminResellerApplications(statusFilter?: ResellerStatus
       createdAt: app.createdAt,
       profile: {
         id: app.resellerProfile.id,
+        storeName: app.resellerProfile.storeName,
         legalName: app.resellerProfile.legalName,
         contactPerson: app.resellerProfile.contactPerson,
         contactEmail: app.resellerProfile.contactEmail,
         contactPhone: app.resellerProfile.contactPhone,
         country: app.resellerProfile.country,
         businessType: app.resellerProfile.businessType,
+        gstRegistered: app.resellerProfile.gstRegistered,
+        gstin: app.resellerProfile.gstin,
+        panNumber: app.resellerProfile.panNumber,
+        pickupAddressLine1: app.resellerProfile.pickupAddressLine1,
+        pickupCity: app.resellerProfile.pickupCity,
+        pickupState: app.resellerProfile.pickupState,
+        pickupPincode: app.resellerProfile.pickupPincode,
+        bankAccountHolder: app.resellerProfile.bankAccountHolder,
+        bankName: app.resellerProfile.bankName,
+        bankAccountNumber: app.resellerProfile.bankAccountNumber,
+        bankIfscCode: app.resellerProfile.bankIfscCode,
+        upiId: app.resellerProfile.upiId,
         fulfillmentMode: app.resellerProfile.fulfillmentMode,
         status: app.resellerProfile.status,
         user: app.resellerProfile.user,

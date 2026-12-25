@@ -20,6 +20,8 @@ export default async function AdminDashboardPage() {
 
   let pendingCount = 0;
   let approvedCount = 0;
+  let openSupportCount = 0;
+  let pendingReturnsCount = 0;
   let recentLogs: any[] = [];
   let sumitActivity: Awaited<ReturnType<typeof getSumitGautamActivityLogs>> = {
     user: null,
@@ -37,6 +39,14 @@ export default async function AdminDashboardPage() {
 
     approvedCount = await prisma.resellerProfile.count({
       where: { status: "APPROVED" },
+    });
+
+    openSupportCount = await prisma.supportTicket.count({
+      where: { status: { in: ["OPEN", "IN_PROGRESS"] } },
+    });
+
+    pendingReturnsCount = await prisma.afterSalesRequest.count({
+      where: { status: "REQUESTED" },
     });
 
     recentLogs = await prisma.auditLog.findMany({
@@ -198,7 +208,23 @@ export default async function AdminDashboardPage() {
                   </div>
                   <CardTitle className="text-lg">Order Management</CardTitle>
                   <CardDescription className="text-xs">
-                    View all orders, update fulfillment and payment statuses.
+                    Verify pre-delivery Quality Checks, track 7-day ETAs, and update fulfillment statuses.
+                  </CardDescription>
+                </CardHeader>
+              </Card>
+            </Link>
+
+            <Link href="/admin/support">
+              <Card className={`hover:border-navy-400 transition-all cursor-pointer h-full ${openSupportCount + pendingReturnsCount > 0 ? "border-amber-400/60 bg-amber-50/20" : ""}`}>
+                <CardHeader>
+                  <div className="w-10 h-10 rounded-card bg-rose-500/15 text-rose-600 flex items-center justify-center font-bold mb-2">
+                    🎧
+                  </div>
+                  <CardTitle className="text-lg">
+                    Customer Care, Delays &amp; 72h Returns ({openSupportCount + pendingReturnsCount})
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Handle delivery delay notifications, 72-hour return/replacement requests, and support tickets.
                   </CardDescription>
                 </CardHeader>
               </Card>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/supabase/hooks";
 import { createOrderFromCart } from "@/server/orders";
@@ -420,12 +421,31 @@ export default function CheckoutPage() {
 
                 <div className="rounded-lg bg-blue-50 border border-blue-100 p-4 space-y-2 mb-6">
                   <div className="flex items-start gap-2">
-                    <span className="text-blue-600 text-lg">💡</span>
+                    <span className="text-blue-600 text-lg">🛡️</span>
                     <div>
-                      <p className="font-bold text-blue-900 text-[13px]">Platform Guarantee</p>
-                      <p className="text-xs text-blue-800/80 mt-1 leading-relaxed">
-                        Your order snapshot, including pricing, SKU details, and verified reseller attribution, is securely frozen at the time of sale.
-                      </p>
+                      <p className="font-bold text-blue-900 text-[13px]">Cartygo Delivery &amp; Quality Promise</p>
+                      <ul className="text-xs text-blue-900/85 mt-1.5 space-y-1 leading-relaxed list-disc pl-4">
+                        <li>
+                          Delivery within <strong>7 days</strong> (by{" "}
+                          <span suppressHydrationWarning>
+                            {new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString("en-IN", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })}
+                          </span>
+                          )
+                        </li>
+                        <li>Mandatory <strong>Quality Check</strong> before delivery</li>
+                        <li>Cancel allowed within <strong>1 hour</strong> of placing order</li>
+                        <li><strong>72-hour</strong> replacement &amp; return after delivery</li>
+                        <li>
+                          Delay or any issue? Report in Orders or{" "}
+                          <Link href="/support" className="font-bold underline">
+                            Customer Care
+                          </Link>
+                        </li>
+                      </ul>
                     </div>
                   </div>
                 </div>

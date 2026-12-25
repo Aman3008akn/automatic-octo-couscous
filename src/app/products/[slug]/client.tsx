@@ -1,9 +1,17 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Clock, Headphones, RefreshCw, ShieldCheck, Truck } from "lucide-react";
 import { useSession } from "@/lib/supabase/hooks";
 import { addToCart } from "@/server/cart";
+import {
+  ORDER_CANCEL_WINDOW_HOURS,
+  ORDER_DELIVERY_DAYS,
+  ORDER_DELIVERY_MS,
+  ORDER_RETURN_WINDOW_HOURS,
+} from "@/lib/order-policies";
 import { Button } from "@/components/ui/button";
 import { notifyCartFly, notifyCartUpdated } from "@/lib/cart-events";
 import { Card, CardContent } from "@/components/ui/card";
@@ -235,6 +243,54 @@ export default function ProductDetailClient({
               >
                 Buy Now
               </Button>
+            </div>
+          </div>
+
+          {/* Delivery, Quality Check & Return Promises */}
+          <div className="rounded-card border border-line bg-white p-4 space-y-2.5 text-xs shadow-xs">
+            <p className="font-bold text-ink text-sm">Cartygo Delivery &amp; Protection Policy</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-navy-700">
+              <div className="flex items-start gap-2">
+                <Truck className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Delivery within {ORDER_DELIVERY_DAYS} days</strong> (by{" "}
+                  <span suppressHydrationWarning>
+                    {new Date(Date.now() + ORDER_DELIVERY_MS).toLocaleDateString("en-IN", {
+                      day: "numeric",
+                      month: "short",
+                    })}
+                  </span>
+                  )
+                </span>
+              </div>
+              <div className="flex items-start gap-2">
+                <ShieldCheck className="h-4 w-4 text-success shrink-0 mt-0.5" />
+                <span>
+                  <strong>Pre-Delivery Quality Check</strong> before dispatch
+                </span>
+              </div>
+              <div className="flex items-start gap-2">
+                <Clock className="h-4 w-4 text-navy-700 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Cancel within {ORDER_CANCEL_WINDOW_HOURS} hour</strong> of ordering
+                </span>
+              </div>
+              <div className="flex items-start gap-2">
+                <RefreshCw className="h-4 w-4 text-navy-700 shrink-0 mt-0.5" />
+                <span>
+                  <strong>{ORDER_RETURN_WINDOW_HOURS}-hour return &amp; replacement</strong> after delivery
+                </span>
+              </div>
+            </div>
+            <div className="pt-2 border-t border-line flex flex-wrap items-center justify-between gap-2 text-[11px] text-navy-600">
+              <span>Delivery delayed or any issue? Notify us anytime.</span>
+              <Link
+                href="/support"
+                className="inline-flex items-center gap-1 font-bold text-amber-700 hover:underline"
+              >
+                <Headphones className="h-3.5 w-3.5" />
+                <span>Customer Care →</span>
+              </Link>
             </div>
           </div>
 
