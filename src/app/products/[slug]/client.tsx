@@ -153,8 +153,8 @@ export default function ProductDetailClient({
                 {"★".repeat(Math.round(reviewStats.averageRating))}
                 {"☆".repeat(Math.max(0, 5 - Math.round(reviewStats.averageRating)))}
               </span>
-              <span className="font-bold text-ink">{reviewStats.averageRating}</span>
-              <span>({reviewStats.totalReviews} verified reviews)</span>
+              <span className="font-bold text-ink">{reviewStats.totalReviews ? reviewStats.averageRating : "—"}</span>
+              <span>({reviewStats.totalReviews} reviews)</span>
             </div>
           </div>
 

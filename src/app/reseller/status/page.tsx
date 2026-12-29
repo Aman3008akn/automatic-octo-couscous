@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSession } from "@/lib/supabase/hooks";
 import { getMyResellerStatus } from "@/server/reseller-onboarding";
+import { LiveStatusBadge, useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
@@ -22,6 +23,15 @@ export default function ResellerStatusPage() {
       setLoading(false);
     }
   }, [session, sessionStatus]);
+
+  useRealtimeRefresh(
+    ["resellers"],
+    () => {
+      if (!session) return;
+      getMyResellerStatus().then(setData).catch(() => {});
+    },
+    { enabled: Boolean(session) }
+  );
 
   if (sessionStatus === "loading" || loading) {
     return (
@@ -96,7 +106,10 @@ export default function ResellerStatusPage() {
     <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
       <div className="mb-8 flex items-center justify-between">
         <div>
-          <p className="text-xs font-mono font-medium tracking-widest text-navy-400 uppercase">Cartygo Onboarding</p>
+          <div className="flex items-center gap-2">
+            <p className="text-xs font-mono font-medium tracking-widest text-navy-400 uppercase">Cartygo Onboarding</p>
+            <LiveStatusBadge />
+          </div>
           <h1 className="text-3xl font-display font-bold text-ink">Reseller Application Status</h1>
         </div>
         <div>

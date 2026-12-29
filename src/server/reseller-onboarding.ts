@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/authz";
+import { broadcastRealtime } from "./realtime";
 import {
   DEFAULT_SELLER_SLA_NOTE,
   resellerApplicationSchema,
@@ -212,6 +213,7 @@ export async function getResellerDashboardData() {
       status: profile?.status ?? "APPROVED",
       role: userRole,
       legalName: profile?.storeName ?? profile?.legalName ?? session.user.name ?? "Verified Partner",
+      pickupPincode: profile?.status === "APPROVED" ? profile.pickupPincode ?? "" : null,
       fulfillmentMode: profile?.fulfillmentMode ?? "reseller",
       activeProductsCount,
       pendingProductsCount,
@@ -321,6 +323,7 @@ export async function saveResellerApplicationDraft(
 
     revalidatePath("/reseller");
     revalidatePath("/reseller/status");
+    await broadcastRealtime("resellers", "resellers.updated", { entityId: result.app.id });
     return { ok: true, status: result.profile.status, applicationId: result.app.id };
   } catch (error: any) {
     console.error("saveResellerApplicationDraft error:", error);
@@ -450,6 +453,7 @@ export async function submitResellerApplication(
     revalidatePath("/reseller");
     revalidatePath("/reseller/status");
 
+    await broadcastRealtime("resellers", "resellers.updated", { entityId: result.app.id });
     return { ok: true, status: result.profile.status, applicationId: result.app.id };
   } catch (error: any) {
     console.error("submitResellerApplication error:", error);

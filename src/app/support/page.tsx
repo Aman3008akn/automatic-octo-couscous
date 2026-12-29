@@ -27,6 +27,7 @@ import {
   getMySupportTickets,
   type CreateSupportInput,
 } from "@/server/support";
+import { LiveStatusBadge, useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -95,6 +96,15 @@ export default function CustomerCarePage() {
     }
   }, [session?.user]);
 
+  useRealtimeRefresh(
+    ["support"],
+    () => {
+      if (!session?.user) return;
+      getMySupportTickets().then(setTickets).catch(() => {});
+    },
+    { enabled: Boolean(session?.user) }
+  );
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
@@ -136,10 +146,13 @@ export default function CustomerCarePage() {
       <section className="rounded-2xl bg-navy-900 text-white p-6 sm:p-8 shadow-lg border border-navy-800">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/15 px-3 py-1 text-[11px] font-mono font-bold uppercase tracking-wider text-amber-400 border border-amber-400/25">
-              <Headphones className="h-3.5 w-3.5" />
-              <span>Cartygo Customer Care</span>
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/15 px-3 py-1 text-[11px] font-mono font-bold uppercase tracking-wider text-amber-400 border border-amber-400/25">
+                <Headphones className="h-3.5 w-3.5" />
+                <span>Cartygo Customer Care</span>
+              </span>
+              <LiveStatusBadge />
+            </div>
             <h1 className="font-display text-2xl sm:text-4xl font-bold text-white">
               Help Desk &amp; Delivery Support
             </h1>

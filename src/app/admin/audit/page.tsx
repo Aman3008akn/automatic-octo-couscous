@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/authz";
 export const dynamic = "force-dynamic";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { LiveRefresher, LiveStatusBadge } from "@/components/providers/realtime-provider";
 import Link from "next/link";
 
 type PageProps = {
@@ -39,11 +40,15 @@ export default async function AdminAuditLogsPage({ searchParams }: PageProps) {
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <LiveRefresher topics={["orders", "support", "resellers", "catalog"]} />
       <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
-            Compliance & Security
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
+              Compliance & Security
+            </span>
+            <LiveStatusBadge />
+          </div>
           <h1 className="text-3xl font-display font-bold text-ink">System Audit Trail</h1>
         </div>
 

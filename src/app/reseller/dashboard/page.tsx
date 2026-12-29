@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSession } from "@/lib/supabase/hooks";
+import { PickupPin } from "@/components/storefront/pickup-pin";
 import { getResellerDashboardData } from "@/server/reseller-onboarding";
+import { LiveStatusBadge, useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -27,6 +29,15 @@ export default function ResellerDashboardPage() {
       setLoading(false);
     }
   }, [session, sessionStatus]);
+
+  useRealtimeRefresh(
+    ["orders", "catalog", "resellers"],
+    () => {
+      if (!session) return;
+      getResellerDashboardData().then(setDashboard).catch(() => {});
+    },
+    { enabled: Boolean(session) }
+  );
 
   if (sessionStatus === "loading" || loading) {
     return (
@@ -87,9 +98,10 @@ export default function ResellerDashboardPage() {
       {/* Header section */}
       <div className="mb-8 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-3xl font-display font-bold text-ink">Seller Operations Dashboard</h1>
             <StatusBadge status="APPROVED" />
+            <LiveStatusBadge />
           </div>
           <p className="text-navy-600 text-sm mt-1">
             Welcome back, <span className="font-semibold text-ink">{legalName}</span> ({session?.user?.email})
@@ -104,6 +116,8 @@ export default function ResellerDashboardPage() {
           </Link>
         </div>
       </div>
+
+      {dashboard.pickupPincode != null && <PickupPin initial={dashboard.pickupPincode} />}
 
       {/* Overview Metrics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">

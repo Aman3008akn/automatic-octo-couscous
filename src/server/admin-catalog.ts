@@ -3,6 +3,7 @@
 import { requireRole } from "@/lib/authz";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
+import { broadcastRealtime } from "./realtime";
 
 /**
  * Ensure the admin is authorized to manage the catalog.
@@ -199,6 +200,7 @@ export async function createAdminProduct(data: {
     revalidatePath("/admin/catalog");
     revalidatePath("/");
     revalidatePath("/search");
+    await broadcastRealtime("catalog", "catalog.updated", { productId: product.id });
     return { ok: true, productId: product.id };
   } catch (err: any) {
     console.error("Error creating product:", err);
@@ -293,6 +295,7 @@ export async function updateAdminProduct(
     revalidatePath("/admin/catalog");
     revalidatePath("/");
     revalidatePath("/search");
+    await broadcastRealtime("catalog", "catalog.updated", { productId });
     return { ok: true };
   } catch (err: any) {
     console.error("Error updating product:", err);
@@ -314,6 +317,7 @@ export async function deleteAdminProduct(productId: string) {
     revalidatePath("/admin/catalog");
     revalidatePath("/");
     revalidatePath("/search");
+    await broadcastRealtime("catalog", "catalog.updated", { productId });
     return { ok: true };
   } catch (err: any) {
     console.error("Error deleting product:", err);

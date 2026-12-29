@@ -122,10 +122,13 @@ export function resolveOrderNotificationRecipient(order: {
 
 // Helper to get or create nodemailer transporter
 function getTransporter() {
-  const host = process.env.SMTP_HOST;
+  const host = process.env.SMTP_HOST?.trim();
   const port = Number(process.env.SMTP_PORT) || 587;
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
+  const user = process.env.SMTP_USER?.trim();
+  const rawPass = process.env.SMTP_PASS?.trim();
+  const pass = host?.toLowerCase().includes("gmail")
+    ? rawPass?.replace(/\s+/g, "")
+    : rawPass;
 
   if (host && user && pass) {
     return nodemailer.createTransport({
@@ -144,8 +147,8 @@ function getTransporter() {
 }
 
 function getFromEmail() {
-  const user = process.env.SMTP_USER;
-  return process.env.SMTP_FROM || (user ? `"Cartygo Marketplace" <${user}>` : `"Cartygo Marketplace" <orders@cartygo.com>`);
+  const user = process.env.SMTP_USER?.trim();
+  return process.env.SMTP_FROM?.trim() || (user ? `"Cartygo Marketplace" <${user}>` : `"Cartygo Marketplace" <orders@cartygo.com>`);
 }
 
 function getAppUrl() {

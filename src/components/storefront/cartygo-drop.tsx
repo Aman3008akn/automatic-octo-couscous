@@ -25,13 +25,13 @@ export function CartygoDrop({ products }: CartygoDropProps) {
   }
 
   return (
-    <section data-midnight-section="true" className="relative border-t border-[#e9dfcc] pt-8">
+    <section id="new-year-picks" className="relative scroll-mt-48 md:scroll-mt-40 border-t border-[#e9dfcc] pt-8">
       <div className="mb-5 flex items-end justify-between gap-2">
         <div>
-          <p className="mb-1 text-[10px] font-bold uppercase tracking-[.18em] text-[#b32032] sm:text-xs">
-            Christmas picks
+          <p className="mb-1 text-[10px] font-bold uppercase tracking-[.18em] text-[#905b12] sm:text-xs">
+            New Year picks
           </p>
-          <h2 className="font-display text-[22px] font-semibold tracking-tight text-[#103f33] sm:text-3xl">
+          <h2 className="font-display text-[22px] font-semibold tracking-tight text-[#0b1939] sm:text-3xl">
             The Cartygo Drop
           </h2>
         </div>
@@ -62,7 +62,7 @@ export function CartygoDrop({ products }: CartygoDropProps) {
 
           <Link
             href="/search?sort=newest#products"
-            className="group flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#b32032] hover:underline sm:text-sm"
+            className="group flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#905b12] hover:underline sm:text-sm"
           >
             <span>View all</span>
             <span className="transition-transform duration-200 group-hover:translate-x-1">→</span>

@@ -3,6 +3,8 @@
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/authz";
 import { ORDER_DELIVERY_MS } from "@/lib/order-policies";
+import { enrichOrderItems } from "./order-enrichment";
+import { broadcastRealtimeBatch } from "./realtime";
 import {
   requiresPreDeliveryQualityCheck,
   restoreOrderStockInTx,
@@ -15,6 +17,18 @@ import {
   sendOrderStatusUpdateEmail,
 } from "@/lib/email";
 
+export type AdminOrderShippingAddress = {
+  customerName?: string;
+  email?: string;
+  line1?: string;
+  line2?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  country?: string;
+  phone?: string;
+};
+
 export async function getAllOrdersAdmin() {
   await requireRole(["ADMIN", "SUPER_ADMIN", "SUPPORT"]);
 
@@ -24,9 +38,13 @@ export async function getAllOrdersAdmin() {
         select: {
           name: true,
           email: true,
+          phone: true,
         },
       },
       items: true,
+      statusLog: {
+        orderBy: { createdAt: "desc" },
+      },
       afterSalesRequests: {
         orderBy: { requestedAt: "desc" },
         take: 1,
@@ -40,27 +58,42 @@ export async function getAllOrdersAdmin() {
     orderBy: { createdAt: "desc" },
   });
 
+  const enrichedAllItems = await enrichOrderItems(orders.flatMap((o) => o.items));
+  const itemById = new Map(enrichedAllItems.map((it) => [it.id, it]));
+
   // Ensure serialization
   return orders.map((o) => ({
     id: o.id,
     orderNumber: o.orderNumber,
     status: o.status,
+    subtotalCents: o.subtotalCents,
+    shippingCents: o.shippingCents,
+    taxCents: o.taxCents,
     totalCents: o.totalCents,
+    currency: o.currency,
     createdAt: o.createdAt,
+    updatedAt: o.updatedAt,
     expectedDeliveryAt:
       o.expectedDeliveryAt ?? new Date(o.createdAt.getTime() + ORDER_DELIVERY_MS),
     qualityCheckedAt: o.qualityCheckedAt,
     qualityCheckNotes: o.qualityCheckNotes,
     paymentMethod: o.paymentMethod,
-    shippingAddress: o.shippingAddress as Record<string, unknown> | null,
+    shippingAddress: o.shippingAddress as AdminOrderShippingAddress | null,
     user: o.user,
     itemsCount: o.items.reduce((acc, item) => acc + item.quantity, 0),
+    items: o.items.map((it) => itemById.get(it.id)!),
+    statusLog: o.statusLog,
     latestAfterSales: o.afterSalesRequests[0] ?? null,
     latestDelayTicket: o.supportTickets[0] ?? null,
   }));
 }
 
-export async function updateOrderStatusAdmin(orderId: string, newStatus: OrderStatus) {
+export async function updateOrderStatusAdmin(
+  orderId: string,
+  newStatus: OrderStatus,
+  trackingNumber?: string,
+  carrier?: string
+) {
   const session = await requireRole(["ADMIN", "SUPER_ADMIN"]);
 
   const order = await prisma.order.findUnique({
@@ -89,6 +122,9 @@ export async function updateOrderStatusAdmin(orderId: string, newStatus: OrderSt
         "Verify Pre-Delivery Quality Check first before marking this order as SHIPPED or DELIVERED.",
     };
   }
+
+  const cleanTracking = trackingNumber?.trim() || undefined;
+  const cleanCarrier = carrier?.trim() || undefined;
 
   try {
     await prisma.$transaction(
@@ -120,7 +156,11 @@ export async function updateOrderStatusAdmin(orderId: string, newStatus: OrderSt
             action: `admin.order_status_update`,
             entityType: "Order",
             entityId: orderId,
-            afterJson: { status: newStatus },
+            afterJson: {
+              status: newStatus,
+              ...(cleanTracking ? { trackingNumber: cleanTracking } : {}),
+              ...(cleanCarrier ? { carrier: cleanCarrier } : {}),
+            },
           },
         });
       },
@@ -148,6 +188,8 @@ export async function updateOrderStatusAdmin(orderId: string, newStatus: OrderSt
                 customerName,
                 orderNumber: order.orderNumber,
                 status: newStatus,
+                trackingNumber: cleanTracking,
+                carrier: cleanCarrier,
               });
 
         emailSent = emailRes.ok;
@@ -163,6 +205,10 @@ export async function updateOrderStatusAdmin(orderId: string, newStatus: OrderSt
     }
 
     revalidateOrderPaths(order.orderNumber);
+    await broadcastRealtimeBatch([
+      { topic: "orders", event: "orders.updated", payload: { orderNumber: order.orderNumber, entityId: orderId } },
+      ...(newStatus === "CANCELLED" ? [{ topic: "catalog" as const, event: "catalog.updated" as const }] : []),
+    ]);
     return { ok: true, emailSent, emailWarning };
   } catch (error) {
     return { ok: false, error: (error as Error).message };

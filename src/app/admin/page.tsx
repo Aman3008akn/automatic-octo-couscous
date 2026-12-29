@@ -1,11 +1,18 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import type { OrderItem } from "@prisma/client";
 import { ForbiddenError, requireRole, UnauthorizedError } from "@/lib/authz";
 import { CONSOLE_ROLES } from "@/lib/account-navigation";
+import { ORDER_DELIVERY_MS, getDeliverySchedule } from "@/lib/order-policies";
 import { prisma } from "@/lib/prisma";
+import { enrichOrderItems } from "@/server/order-enrichment";
+import { getSumitGautamActivityLogs } from "@/server/admin-audit";
+import { formatOrderDate, formatOrderINR, type OrderShippingAddress } from "@/components/orders/order-utils";
+import { OrderItemThumbnail } from "@/components/orders/order-item-thumbnail";
+import { LiveRefresher, LiveStatusBadge } from "@/components/providers/realtime-provider";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import { getSumitGautamActivityLogs } from "@/server/admin-audit";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +27,33 @@ export default async function AdminDashboardPage() {
 
   let pendingCount = 0;
   let approvedCount = 0;
+  let missingPinCount = 0;
+  let pendingProductsCount = 0;
+  let totalOrdersCount = 0;
+  let activeOrdersCount = 0;
+  let qcPendingCount = 0;
+  let overdueOrdersCount = 0;
+  let netRevenueCents = 0;
   let openSupportCount = 0;
   let pendingReturnsCount = 0;
-  let recentLogs: any[] = [];
+  let pendingPayoutsCount = 0;
+  let totalAuditCount = 0;
+  let recentLogs: Awaited<ReturnType<typeof prisma.auditLog.findMany>> = [];
+  let recentOrders: {
+    id: string;
+    orderNumber: string;
+    status: string;
+    totalCents: number;
+    paymentMethod: string | null;
+    createdAt: Date;
+    expectedDeliveryAt: Date;
+    qualityCheckedAt: Date | null;
+    shippingAddress: OrderShippingAddress | null;
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+    items: Awaited<ReturnType<typeof enrichOrderItems<OrderItem>>>;
+  }[] = [];
   let sumitActivity: Awaited<ReturnType<typeof getSumitGautamActivityLogs>> = {
     user: null,
     logs: [],
@@ -31,30 +62,122 @@ export default async function AdminDashboardPage() {
   };
 
   try {
-    sumitActivity = await getSumitGautamActivityLogs();
+    const overdueThreshold = new Date(Date.now() - ORDER_DELIVERY_MS);
 
-    pendingCount = await prisma.resellerApplication.count({
-      where: { status: "PENDING_REVIEW" },
-    });
+    const [
+      sumitRes,
+      pendingApps,
+      approvedResellers,
+      missingPins,
+      pendingProducts,
+      totalOrders,
+      activeOrders,
+      qcPending,
+      overdueOrders,
+      revenueAgg,
+      recentOrdersRaw,
+      openSupport,
+      pendingReturns,
+      payoutLogs,
+      auditCount,
+      logs,
+    ] = await Promise.all([
+      getSumitGautamActivityLogs(),
+      prisma.resellerApplication.count({ where: { status: "PENDING_REVIEW" } }),
+      prisma.resellerProfile.count({ where: { status: "APPROVED" } }),
+      prisma.resellerProfile.count({
+        where: { status: "APPROVED", OR: [{ pickupPincode: null }, { pickupPincode: "" }] },
+      }),
+      prisma.product.count({ where: { status: "PENDING_REVIEW" } }),
+      prisma.order.count(),
+      prisma.order.count({
+        where: { status: { in: ["PENDING_PAYMENT", "PAID", "FULFILLING", "SHIPPED"] } },
+      }),
+      prisma.order.count({
+        where: {
+          status: { in: ["PENDING_PAYMENT", "PAID", "FULFILLING", "SHIPPED"] },
+          qualityCheckedAt: null,
+        },
+      }),
+      prisma.order.count({
+        where: {
+          status: { in: ["PENDING_PAYMENT", "PAID", "FULFILLING", "SHIPPED"] },
+          OR: [
+            { expectedDeliveryAt: { lt: new Date() } },
+            { expectedDeliveryAt: null, createdAt: { lt: overdueThreshold } },
+          ],
+        },
+      }),
+      prisma.order.aggregate({
+        where: { status: { notIn: ["CANCELLED", "REFUNDED"] } },
+        _sum: { totalCents: true },
+      }),
+      prisma.order.findMany({
+        take: 6,
+        orderBy: { createdAt: "desc" },
+        include: {
+          items: true,
+          user: { select: { name: true, email: true, phone: true } },
+        },
+      }),
+      prisma.supportTicket.count({ where: { status: { in: ["OPEN", "IN_PROGRESS"] } } }),
+      prisma.afterSalesRequest.count({ where: { status: "REQUESTED" } }),
+      prisma.auditLog.findMany({
+        where: { entityType: "Payout" },
+        select: { entityId: true, action: true, afterJson: true },
+      }),
+      prisma.auditLog.count(),
+      prisma.auditLog.findMany({ take: 6, orderBy: { createdAt: "desc" } }),
+    ]);
 
-    approvedCount = await prisma.resellerProfile.count({
-      where: { status: "APPROVED" },
-    });
+    sumitActivity = sumitRes;
+    pendingCount = pendingApps;
+    approvedCount = approvedResellers;
+    missingPinCount = missingPins;
+    pendingProductsCount = pendingProducts;
+    totalOrdersCount = totalOrders;
+    activeOrdersCount = activeOrders;
+    qcPendingCount = qcPending;
+    overdueOrdersCount = overdueOrders;
+    netRevenueCents = revenueAgg._sum.totalCents ?? 0;
+    openSupportCount = openSupport;
+    pendingReturnsCount = pendingReturns;
+    totalAuditCount = auditCount;
+    recentLogs = logs;
 
-    openSupportCount = await prisma.supportTicket.count({
-      where: { status: { in: ["OPEN", "IN_PROGRESS"] } },
-    });
+    const processedPayoutRefs = new Set<string>();
+    const requestedPayoutRefs = new Set<string>();
+    for (const p of payoutLogs) {
+      const ref = ((p.afterJson as { reference?: string; status?: string } | null)?.reference) ?? p.entityId;
+      const status = (p.afterJson as { status?: string } | null)?.status;
+      if (p.action === "payout.processed" || status === "PROCESSED") processedPayoutRefs.add(ref);
+      else requestedPayoutRefs.add(ref);
+    }
+    pendingPayoutsCount = [...requestedPayoutRefs].filter((r) => !processedPayoutRefs.has(r)).length;
 
-    pendingReturnsCount = await prisma.afterSalesRequest.count({
-      where: { status: "REQUESTED" },
-    });
+    const enrichedItems = await enrichOrderItems(recentOrdersRaw.flatMap((o) => o.items));
+    const itemById = new Map(enrichedItems.map((it) => [it.id, it]));
 
-    recentLogs = await prisma.auditLog.findMany({
-      take: 5,
-      orderBy: { createdAt: "desc" },
+    recentOrders = recentOrdersRaw.map((o) => {
+      const shipping = (o.shippingAddress ?? null) as OrderShippingAddress | null;
+      return {
+        id: o.id,
+        orderNumber: o.orderNumber,
+        status: o.status,
+        totalCents: o.totalCents,
+        paymentMethod: o.paymentMethod,
+        createdAt: o.createdAt,
+        expectedDeliveryAt: o.expectedDeliveryAt ?? new Date(o.createdAt.getTime() + ORDER_DELIVERY_MS),
+        qualityCheckedAt: o.qualityCheckedAt,
+        shippingAddress: shipping,
+        customerName: shipping?.customerName || o.user.name || o.user.email,
+        customerEmail: shipping?.email || o.user.email,
+        customerPhone: shipping?.phone || o.user.phone || "",
+        items: o.items.map((it) => itemById.get(it.id)!),
+      };
     });
   } catch (error: any) {
-    if (error?.digest === 'DYNAMIC_SERVER_USAGE') {
+    if (error?.digest === "DYNAMIC_SERVER_USAGE") {
       throw error;
     }
     console.error("Database connection error in AdminDashboardPage:", error);
@@ -62,16 +185,25 @@ export default async function AdminDashboardPage() {
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <LiveRefresher topics={["orders", "support", "resellers", "catalog"]} />
       {/* Header section */}
       <div className="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
-            Cartygo Control Tower
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
+              Cartygo Control Tower
+            </span>
+            <LiveStatusBadge />
+          </div>
           <h1 className="text-3xl font-display font-bold text-ink">Executive Admin Console</h1>
         </div>
 
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
+          <Link href="/admin/orders">
+            <Button variant="primary" className="bg-amber-500 text-navy-900 font-bold hover:bg-amber-400">
+              Manage Orders ({activeOrdersCount} active) →
+            </Button>
+          </Link>
           <Link href="/admin/resellers">
             <Button variant="primary" className="bg-navy-900 text-paper font-semibold hover:bg-navy-600">
               Review Applications ({pendingCount}) →
@@ -82,59 +214,61 @@ export default async function AdminDashboardPage() {
 
       {/* KPI Overview Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">
-        <Card className={pendingCount > 0 ? "border-amber-400/60 bg-amber-50/20" : ""}>
+        <Card className={activeOrdersCount > 0 ? "border-amber-400/60 bg-amber-50/20" : ""}>
           <CardHeader className="pb-2">
             <CardDescription className="text-xs uppercase tracking-wider font-semibold">
-              Pending Applications
+              Orders ({totalOrdersCount} total)
             </CardDescription>
-            <CardTitle className="text-3xl font-display font-bold text-amber-600">
-              {pendingCount}
+            <CardTitle className="text-3xl font-display font-bold text-ink">
+              {activeOrdersCount} <span className="text-sm font-normal text-navy-500">active</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-navy-600">
-            {pendingCount > 0 ? "⚠️ Requires admin decision" : "✓ Application queue clear"}
+            {qcPendingCount > 0 ? `${qcPendingCount} pending QC` : "All active orders QC checked"}
+            {overdueOrdersCount > 0 ? ` · ${overdueOrdersCount} overdue >7d` : ""}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="text-xs uppercase tracking-wider font-semibold">
-              Approved Resellers
+              Net Store Revenue
             </CardDescription>
             <CardTitle className="text-3xl font-display font-bold text-success">
-              {approvedCount}
+              {formatOrderINR(netRevenueCents)}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-navy-600">
-            Active verified partners
+            Excluding cancelled &amp; refunded orders
+          </CardContent>
+        </Card>
+
+        <Card className={pendingCount + pendingProductsCount > 0 ? "border-amber-400/60 bg-amber-50/20" : ""}>
+          <CardHeader className="pb-2">
+            <CardDescription className="text-xs uppercase tracking-wider font-semibold">
+              Seller &amp; Product Queue
+            </CardDescription>
+            <CardTitle className="text-3xl font-display font-bold text-amber-600">
+              {pendingCount + pendingProductsCount}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-xs text-navy-600">
+            {pendingCount} seller apps · {pendingProductsCount} products · {approvedCount} active sellers
+            {missingPinCount > 0 ? ` (${missingPinCount} missing pickup PIN)` : ""}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="text-xs uppercase tracking-wider font-semibold">
-              Pending Product Reviews
+              Care, Payouts &amp; Audit
             </CardDescription>
             <CardTitle className="text-3xl font-display font-bold text-ink">
-              0
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-navy-400">
-            Slice 2 moderation queue
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="text-xs uppercase tracking-wider font-semibold">
-              System Audit Events
-            </CardDescription>
-            <CardTitle className="text-3xl font-display font-bold text-ink">
-              {recentLogs.length}
+              {openSupportCount + pendingReturnsCount + pendingPayoutsCount}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-navy-600">
-            Logged with request IDs
+            {openSupportCount} tickets · {pendingReturnsCount} returns · {pendingPayoutsCount} payouts · {totalAuditCount} logs
           </CardContent>
         </Card>
       </div>
@@ -142,17 +276,133 @@ export default async function AdminDashboardPage() {
       {/* Main Administrative Action Areas */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 space-y-6">
+          {/* Live Recent Orders Feed */}
+          <Card>
+            <CardHeader className="border-b border-line pb-4 flex flex-row items-center justify-between gap-4">
+              <div>
+                <CardTitle>Recent Customer Orders</CardTitle>
+                <CardDescription>
+                  Live incoming orders with ordered products, buyer phone &amp; shipping address
+                </CardDescription>
+              </div>
+              <Link href="/admin/orders" className="text-xs font-bold text-amber-700 hover:underline shrink-0">
+                View All ({totalOrdersCount}) →
+              </Link>
+            </CardHeader>
+            <CardContent className="p-0 divide-y divide-line">
+              {recentOrders.length === 0 ? (
+                <p className="p-6 text-center text-xs text-navy-500">No orders placed yet.</p>
+              ) : (
+                recentOrders.map((order) => {
+                  const addr = order.shippingAddress;
+                  const fullAddress = [
+                    addr?.line1,
+                    addr?.line2,
+                    addr?.city,
+                    addr?.state,
+                    addr?.postalCode,
+                  ]
+                    .filter(Boolean)
+                    .join(", ");
+                  const schedule = getDeliverySchedule(
+                    order.status,
+                    order.createdAt,
+                    order.expectedDeliveryAt
+                  );
+
+                  return (
+                    <div key={order.id} className="p-4 space-y-3 hover:bg-navy-50/30 transition-colors">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            href={`/orders/${order.orderNumber}`}
+                            className="font-mono font-bold text-sm text-navy-900 hover:underline"
+                          >
+                            #{order.orderNumber}
+                          </Link>
+                          <StatusBadge status={order.status} />
+                          <span className="rounded bg-navy-100 px-2 py-0.5 text-[10px] font-bold text-navy-800">
+                            {order.paymentMethod || "N/A"}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              order.qualityCheckedAt
+                                ? "bg-success/15 text-success"
+                                : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {order.qualityCheckedAt ? "✓ QC Verified" : "QC Pending"}
+                          </span>
+                          {schedule.isOverdue && (
+                            <span className="rounded bg-danger/10 px-2 py-0.5 text-[10px] font-bold text-danger">
+                              OVERDUE
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-right">
+                          <span className="font-mono font-bold text-sm text-navy-900">
+                            {formatOrderINR(order.totalCents)}
+                          </span>
+                          <p className="text-[10px] text-navy-500">
+                            {formatOrderDate(order.createdAt, true)}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Ordered Items Preview */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {order.items.slice(0, 2).map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-center gap-2.5 rounded-lg border border-line/70 bg-white p-2 text-xs"
+                          >
+                            <OrderItemThumbnail src={item.imageUrl} alt={item.titleSnapshot} size="sm" />
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold text-ink truncate">{item.titleSnapshot}</p>
+                              <p className="text-[11px] font-mono text-navy-600">
+                                Qty {item.quantity} × {formatOrderINR(item.unitPriceCentsSnap)}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
+                        {order.items.length > 2 && (
+                          <p className="text-[11px] font-semibold text-amber-700 sm:col-span-2">
+                            +{order.items.length - 2} more product(s) in this order
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Buyer & Delivery Address */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-navy-700 bg-paper/50 rounded-lg px-3 py-2 border border-line/60">
+                        <div className="min-w-0 flex-1">
+                          <span className="font-bold text-ink">{order.customerName}</span>
+                          {order.customerPhone && (
+                            <span className="font-mono text-navy-800"> · 📞 {order.customerPhone}</span>
+                          )}
+                          {fullAddress && <p className="text-navy-600 truncate mt-0.5">📍 {fullAddress}</p>}
+                        </div>
+                        <Link href="/admin/orders" className="font-bold text-navy-900 hover:text-amber-700 shrink-0">
+                          Manage →
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </CardContent>
+          </Card>
+
           {/* Quick Action Navigation Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-4">
-            <Link href="/admin/banners">
-              <Card className="hover:border-navy-400 transition-all cursor-pointer h-full bg-amber-50/20">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Link href="/admin/orders">
+              <Card className="hover:border-navy-400 transition-all cursor-pointer h-full border-amber-400/50 bg-amber-50/15">
                 <CardHeader>
-                  <div className="w-10 h-10 rounded-card bg-amber-400/20 text-amber-600 flex items-center justify-center font-bold mb-2">
-                    🖼️
+                  <div className="w-10 h-10 rounded-card bg-indigo-500/20 text-indigo-600 flex items-center justify-center font-bold mb-2">
+                    📦
                   </div>
-                  <CardTitle className="text-lg">Banners & Promotions</CardTitle>
+                  <CardTitle className="text-lg">Order Management ({activeOrdersCount} active)</CardTitle>
                   <CardDescription className="text-xs">
-                    Manage storefront banners, hero carousel, and active promos.
+                    Inspect ordered products, full addresses, Quality Checks, and update shipment tracking.
                   </CardDescription>
                 </CardHeader>
               </Card>
@@ -164,9 +414,9 @@ export default async function AdminDashboardPage() {
                   <div className="w-10 h-10 rounded-card bg-amber-400/20 text-amber-600 flex items-center justify-center font-bold mb-2">
                     📋
                   </div>
-                  <CardTitle className="text-lg">Reseller Applications</CardTitle>
+                  <CardTitle className="text-lg">Resellers &amp; Pickup PINs ({approvedCount})</CardTitle>
                   <CardDescription className="text-xs">
-                    Review and verify seller onboarding applications.
+                    Review seller applications and configure pickup PINs for distance shipping.
                   </CardDescription>
                 </CardHeader>
               </Card>
@@ -180,7 +430,7 @@ export default async function AdminDashboardPage() {
                   </div>
                   <CardTitle className="text-lg">Catalog Management</CardTitle>
                   <CardDescription className="text-xs">
-                    Add new first-party products, manage inventory and discounts.
+                    Add first-party products, set Cartygo Official pickup PIN, manage stock &amp; INR prices.
                   </CardDescription>
                 </CardHeader>
               </Card>
@@ -192,7 +442,7 @@ export default async function AdminDashboardPage() {
                   <div className="w-10 h-10 rounded-card bg-navy-100 text-navy-600 flex items-center justify-center font-bold mb-2">
                     🛡️
                   </div>
-                  <CardTitle className="text-lg">Moderation Queue</CardTitle>
+                  <CardTitle className="text-lg">Moderation Queue ({pendingProductsCount})</CardTitle>
                   <CardDescription className="text-xs">
                     Review listing submissions from resellers before publication.
                   </CardDescription>
@@ -200,15 +450,15 @@ export default async function AdminDashboardPage() {
               </Card>
             </Link>
 
-            <Link href="/admin/orders">
-              <Card className="hover:border-navy-400 transition-all cursor-pointer h-full">
+            <Link href="/admin/banners">
+              <Card className="hover:border-navy-400 transition-all cursor-pointer h-full bg-amber-50/20">
                 <CardHeader>
-                  <div className="w-10 h-10 rounded-card bg-indigo-500/20 text-indigo-600 flex items-center justify-center font-bold mb-2">
-                    📦
+                  <div className="w-10 h-10 rounded-card bg-amber-400/20 text-amber-600 flex items-center justify-center font-bold mb-2">
+                    🖼️
                   </div>
-                  <CardTitle className="text-lg">Order Management</CardTitle>
+                  <CardTitle className="text-lg">Banners &amp; Promotions</CardTitle>
                   <CardDescription className="text-xs">
-                    Verify pre-delivery Quality Checks, track 7-day ETAs, and update fulfillment statuses.
+                    Manage storefront banners, hero carousel, and active promos.
                   </CardDescription>
                 </CardHeader>
               </Card>
@@ -221,10 +471,40 @@ export default async function AdminDashboardPage() {
                     🎧
                   </div>
                   <CardTitle className="text-lg">
-                    Customer Care, Delays &amp; 72h Returns ({openSupportCount + pendingReturnsCount})
+                    Customer Care &amp; Returns ({openSupportCount + pendingReturnsCount})
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    Handle delivery delay notifications, 72-hour return/replacement requests, and support tickets.
+                    Handle delivery delay alerts, 72-hour return/replacement requests, and support tickets.
+                  </CardDescription>
+                </CardHeader>
+              </Card>
+            </Link>
+
+            <Link href="/admin/payouts">
+              <Card className={`hover:border-navy-400 transition-all cursor-pointer h-full ${pendingPayoutsCount > 0 ? "border-amber-400/60 bg-amber-50/20" : ""}`}>
+                <CardHeader>
+                  <div className="w-10 h-10 rounded-card bg-emerald-500/15 text-emerald-700 flex items-center justify-center font-bold mb-2">
+                    💸
+                  </div>
+                  <CardTitle className="text-lg">
+                    Payout Disbursements ({pendingPayoutsCount} pending)
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Review and approve seller payout transfer requests.
+                  </CardDescription>
+                </CardHeader>
+              </Card>
+            </Link>
+
+            <Link href="/admin/audit">
+              <Card className="hover:border-navy-400 transition-all cursor-pointer h-full">
+                <CardHeader>
+                  <div className="w-10 h-10 rounded-card bg-navy-100 text-navy-700 flex items-center justify-center font-bold mb-2">
+                    📜
+                  </div>
+                  <CardTitle className="text-lg">System Audit Trail ({totalAuditCount})</CardTitle>
+                  <CardDescription className="text-xs">
+                    Inspect immutable audit records for orders, sellers, payouts, and moderation.
                   </CardDescription>
                 </CardHeader>
               </Card>
@@ -233,9 +513,14 @@ export default async function AdminDashboardPage() {
 
           {/* Recent Audit Logs Table */}
           <Card>
-            <CardHeader className="border-b border-line pb-4">
-              <CardTitle>Recent Administrative Audit Logs</CardTitle>
-              <CardDescription>Immutable record of status transitions and moderation decisions</CardDescription>
+            <CardHeader className="border-b border-line pb-4 flex flex-row items-center justify-between">
+              <div>
+                <CardTitle>Recent Administrative Audit Logs</CardTitle>
+                <CardDescription>Immutable record of status transitions and moderation decisions</CardDescription>
+              </div>
+              <Link href="/admin/audit" className="text-xs font-bold text-navy-900 hover:text-amber-700">
+                Full Trail →
+              </Link>
             </CardHeader>
             <CardContent className="pt-4">
               {recentLogs.length === 0 ? (
@@ -284,15 +569,19 @@ export default async function AdminDashboardPage() {
             <CardContent className="pt-3 space-y-3 text-xs">
               <div className="flex justify-between items-center py-1 border-b border-line">
                 <span className="text-navy-600 font-medium">Monitored Admin:</span>
-                <span className="font-bold text-ink">Operations Admin</span>
+                <span className="font-bold text-ink">{sumitActivity.user?.name || "Sumit Gautam"}</span>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-line">
                 <span className="text-navy-600 font-medium">Admin Email:</span>
-                <span className="font-mono text-[11px] text-navy-900 font-semibold">operations@cartygo.admin</span>
+                <span className="font-mono text-[11px] text-navy-900 font-semibold">
+                  {sumitActivity.user?.email || "sumitgautam@cartygo.admin"}
+                </span>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-line">
                 <span className="text-navy-600 font-medium">Role Level:</span>
-                <span className="font-bold text-amber-600 bg-amber-100 px-2 py-0.5 rounded text-[10px]">SUPER_ADMIN</span>
+                <span className="font-bold text-amber-600 bg-amber-100 px-2 py-0.5 rounded text-[10px]">
+                  {sumitActivity.user?.role || "SUPER_ADMIN"}
+                </span>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-line">
                 <span className="text-navy-600 font-medium">Total Actions Tracked:</span>
@@ -310,7 +599,7 @@ export default async function AdminDashboardPage() {
                 <p className="text-[11px] font-bold text-navy-900 mb-1.5 uppercase tracking-wider">Live Action Stream</p>
                 {sumitActivity.logs.length === 0 ? (
                   <p className="text-[11px] text-navy-400 italic bg-white p-2 rounded border border-line text-center">
-                    Sumit Gautam hasn't performed any admin actions yet.
+                    Sumit Gautam hasn&apos;t performed any admin actions yet.
                   </p>
                 ) : (
                   <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
@@ -361,7 +650,7 @@ export default async function AdminDashboardPage() {
               </div>
               <div className="flex justify-between py-1 border-b border-line">
                 <span>Secondary Privilege:</span>
-                <span className="font-semibold text-success">Catalog & Reseller Operations</span>
+                <span className="font-semibold text-success">Catalog &amp; Reseller Operations</span>
               </div>
             </CardContent>
           </Card>

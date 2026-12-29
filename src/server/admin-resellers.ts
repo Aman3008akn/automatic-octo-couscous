@@ -81,3 +81,36 @@ export async function getAdminResellerApplications(statusFilter?: ResellerStatus
     throw new Error("Unable to load reseller applications from database.");
   }
 }
+
+/**
+ * Fetch all approved seller profiles (including direct/seeded/official partners without application forms)
+ * so admins can inspect details and configure pickup PIN codes.
+ */
+export async function getApprovedResellersAdmin() {
+  await requireRole(["ADMIN", "SUPER_ADMIN"]);
+
+  const profiles = await prisma.resellerProfile.findMany({
+    where: { status: "APPROVED" },
+    include: {
+      user: { select: { email: true, role: true } },
+      _count: { select: { products: true } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  return profiles.map((p) => ({
+    id: p.id,
+    storeName: p.storeName,
+    legalName: p.legalName,
+    contactPerson: p.contactPerson,
+    contactEmail: p.contactEmail || p.user.email,
+    contactPhone: p.contactPhone,
+    pickupAddressLine1: p.pickupAddressLine1,
+    pickupCity: p.pickupCity,
+    pickupState: p.pickupState,
+    pickupPincode: p.pickupPincode ?? "",
+    fulfillmentMode: p.fulfillmentMode,
+    productsCount: p._count.products,
+    userRole: p.user.role,
+  }));
+}

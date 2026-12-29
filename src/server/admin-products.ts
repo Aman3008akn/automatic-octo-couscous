@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/authz";
 import type { ProductStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
+import { broadcastRealtime } from "./realtime";
 
 const moderationSchema = z.object({
   productId: z.string().length(24, "Must be a valid MongoDB ObjectId"),
@@ -147,6 +148,7 @@ export async function moderateProduct(input: ModerationInput): Promise<Moderatio
     revalidatePath("/admin/products");
     revalidatePath("/admin/catalog");
 
+    await broadcastRealtime("catalog", "catalog.updated", { productId, slug: product.slug });
     return { ok: true };
   } catch (error) {
     console.error("Database error in moderateProduct:", error);

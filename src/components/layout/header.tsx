@@ -7,7 +7,8 @@ import { useEffect, useState, useRef } from "react";
 import { accountNavigation } from "@/lib/account-navigation";
 import { getHeaderSummary } from "@/server/cart";
 import { getSearchSuggestions } from "@/server/search";
-import { CART_UPDATED_EVENT, CART_LANDED_EVENT } from "@/lib/cart-events";
+import { CART_UPDATED_EVENT, CART_LANDED_EVENT, subscribeCrossTabCart } from "@/lib/cart-events";
+import { useRealtime, useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { CartygoLogoIcon } from "@/components/ui/cartygo-logo";
 import { ActiveUsersBanner } from "@/components/layout/active-users-banner";
 import { storefrontCategories } from "@/lib/storefront-categories";
@@ -33,6 +34,7 @@ export function Header() {
   const accountRef = useRef<HTMLDivElement>(null);
   const [cartPop, setCartPop] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
+  const { wsConnected, onlineUsersCount } = useRealtime();
 
   useEffect(() => {
     let popTimer: ReturnType<typeof setTimeout> | null = null;
@@ -86,11 +88,30 @@ export function Header() {
     };
 
     window.addEventListener(CART_UPDATED_EVENT, handleCartUpdated);
+    const unsubscribeCrossTab = subscribeCrossTabCart((nextCount) => {
+      if (typeof nextCount === "number") setCartCount(nextCount);
+      else refreshHeaderSummary();
+    });
     return () => {
       cancelled = true;
       window.removeEventListener(CART_UPDATED_EVENT, handleCartUpdated);
+      unsubscribeCrossTab();
     };
   }, [sessionUserId, session?.user.role]);
+
+  useRealtimeRefresh(
+    ["orders", "resellers"],
+    () => {
+      if (!sessionUserId) return;
+      getHeaderSummary()
+        .then((res) => {
+          setCartCount(res.cartCount);
+          setVerifiedSellerId(res.isResellerVerified ? sessionUserId : null);
+        })
+        .catch(() => { });
+    },
+    { enabled: Boolean(sessionUserId), refreshOnFocus: false }
+  );
 
   // Debounced autocomplete fetch on query change
   useEffect(() => {
@@ -157,8 +178,19 @@ export function Header() {
       {pathname.startsWith("/reseller") && <ActiveUsersBanner />}
       <div className="store-announcement bg-[#073c32] text-[#fff9ed]">
         <div className="mx-auto flex h-8 max-w-[1360px] items-center justify-center px-3 text-[11px] font-medium sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr] lg:h-9 lg:px-10 lg:text-xs">
-          <span className="hidden items-center gap-1.5 md:flex">
-            <MapPin size={14} className="text-[#f4cf86]" /> India (INR ₹)
+          <span className="hidden items-center gap-2 md:flex">
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin size={14} className="text-[#f4cf86]" /> India (INR ₹)
+            </span>
+            {wsConnected && (
+              <span
+                title="Connected to live WebSocket feed"
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                {onlineUsersCount || 1} live
+              </span>
+            )}
           </span>
           <div className="relative flex items-center gap-2 sm:gap-3">
             <HeaderFairyLights />
@@ -186,7 +218,7 @@ export function Header() {
                 <path d="M9 22C15 10 17 5 9 11Q23 -10 39 22Z" fill="#cd2132" />
                 <path d="M9 11Q19 0 17 11L13 19L7 7Z" fill="#ac1228" />
                 <circle cx="7" cy="10" r="5.4" fill="#fff" stroke="#e5d8c8" />
-                <path d="M10 19Q25 15 40 19Q44 22 40 26Q26 22 10 26Q6 23 10 19Z" fill="#fffcf6" stroke="#e5d8c8"/>
+                <path d="M10 19Q25 15 40 19Q44 22 40 26Q26 22 10 26Q6 23 10 19Z" fill="#fffcf6" stroke="#e5d8c8" />
               </svg>
             </span>
             <span className="flex flex-col items-center">

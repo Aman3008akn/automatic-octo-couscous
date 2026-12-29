@@ -8,6 +8,7 @@ import {
   updateSupportTicketAdmin,
 } from "@/server/support";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { LiveStatusBadge, useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -23,21 +24,25 @@ export default function AdminSupportCenterPage() {
   const [noteByReturn, setNoteByReturn] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  async function loadData() {
-    setLoading(true);
+  async function loadData(silent = false) {
+    if (!silent) setLoading(true);
     try {
       const res = await getAdminSupportCenterData();
       setData(res);
     } catch (err: any) {
-      setNotice({ type: "err", text: err?.message || "Failed to load Customer Care data." });
+      if (!silent) setNotice({ type: "err", text: err?.message || "Failed to load Customer Care data." });
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
   useEffect(() => {
     loadData();
   }, []);
+
+  useRealtimeRefresh(["support", "orders"], () => {
+    void loadData(true);
+  });
 
   async function handleTicketAction(
     ticketId: string,
@@ -97,9 +102,12 @@ export default function AdminSupportCenterPage() {
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-amber-600">
-            Customer Care &amp; SLA Operations
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono font-semibold uppercase tracking-wider text-amber-600">
+              Customer Care &amp; SLA Operations
+            </span>
+            <LiveStatusBadge />
+          </div>
           <h1 className="text-3xl font-display font-bold text-ink">
             Support, Delays &amp; 72-Hr Returns
           </h1>

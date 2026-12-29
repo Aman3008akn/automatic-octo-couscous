@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/authz";
 import type { ProductStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
+import { broadcastRealtime } from "./realtime";
 
 const productInputSchema = z.object({
   productId: z.string().optional(),
@@ -412,6 +413,7 @@ export async function submitProductForReview(input: ProductInput): Promise<Produ
     revalidatePath("/admin/catalog");
     revalidatePath("/reseller/products");
 
+    await broadcastRealtime("catalog", "catalog.updated", { productId: product.id });
     return { ok: true, productId: product.id, status: product.status };
   } catch (error) {
     return { ok: false, error: (error as Error).message };
@@ -459,6 +461,7 @@ export async function toggleProductVisibility(
     revalidatePath("/admin/catalog");
     revalidatePath("/reseller/products");
 
+    await broadcastRealtime("catalog", "catalog.updated", { productId });
     return { ok: true, status: updated.status };
   } catch (err: any) {
     console.error("toggleProductVisibility error:", err);

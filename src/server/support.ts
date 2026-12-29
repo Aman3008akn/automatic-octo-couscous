@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireRole, requireSession } from "@/lib/authz";
 import { ORDER_DELIVERY_MS } from "@/lib/order-policies";
+import { broadcastRealtime, broadcastRealtimeBatch } from "./realtime";
 import {
   isDeliverableEmail,
   resolveOrderNotificationRecipient,
@@ -116,6 +117,10 @@ export async function createSupportTicket(input: CreateSupportInput) {
     revalidatePath("/admin/support");
     revalidatePath("/admin");
 
+    await broadcastRealtime("support", "support.updated", {
+      entityId: ticket.id,
+      ...(cleanOrderNum ? { orderNumber: cleanOrderNum } : {}),
+    });
     return { ok: true as const, ticketNumber: ticket.ticketNumber };
   } catch (err) {
     console.error("createSupportTicket failed:", err);
@@ -268,6 +273,10 @@ export async function updateSupportTicketAdmin(
   if (ticket.orderNumber) {
     revalidatePath(`/orders/${ticket.orderNumber}`);
   }
+  await broadcastRealtime("support", "support.updated", {
+    entityId: ticketId,
+    ...(ticket.orderNumber ? { orderNumber: ticket.orderNumber } : {}),
+  });
   return { ok: true as const };
 }
 
@@ -338,5 +347,9 @@ export async function decideAfterSalesRequestAdmin(
   revalidatePath("/admin");
   revalidatePath("/orders");
   revalidatePath(`/orders/${reqRecord.order.orderNumber}`);
+  await broadcastRealtimeBatch([
+    { topic: "support", event: "support.updated", payload: { entityId: requestId, orderNumber: reqRecord.order.orderNumber } },
+    { topic: "orders", event: "orders.updated", payload: { entityId: reqRecord.orderId, orderNumber: reqRecord.order.orderNumber } },
+  ]);
   return { ok: true as const };
 }

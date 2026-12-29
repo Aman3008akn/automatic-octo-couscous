@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/supabase/hooks";
 import { createOrderFromCart } from "@/server/orders";
 import { getCart } from "@/server/cart";
-import { notifyCartUpdated } from "@/lib/cart-events";
+import { notifyCartUpdated, subscribeCrossTabCart } from "@/lib/cart-events";
+import { useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { resolveCityAndStateFromPostOffices } from "@/lib/pincode";
+import { DeliveryPrice, useDeliveryQuote, lastDeliveryPin } from "@/components/storefront/delivery-quote";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 
@@ -16,7 +18,8 @@ export default function CheckoutPage() {
   const { data: session } = useSession();
 
   const [checkingCart, setCheckingCart] = useState(true);
-  const [cartSummary, setCartSummary] = useState<any>(null);
+  const [cartSummary, setCartSummary] = useState<Awaited<ReturnType<typeof getCart>> | null>(null);
+  const delivery = useDeliveryQuote(cartSummary);
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -26,7 +29,7 @@ export default function CheckoutPage() {
   const [availableAreas, setAvailableAreas] = useState<string[]>([]);
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
-  const [postalCode, setPostalCode] = useState("");
+  const postalCode = delivery.pin;
   const [phone, setPhone] = useState("");
 
   const [paymentMethod, setPaymentMethod] = useState<"CARD" | "COD">("CARD");
@@ -35,10 +38,9 @@ export default function CheckoutPage() {
   const [loadingPincode, setLoadingPincode] = useState(false);
   const [pincodeHint, setPincodeHint] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const pincodeAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    getCart()
+    getCart(lastDeliveryPin())
       .then((cart) => {
         if (!cart || cart.items.length === 0) {
           router.replace("/cart");
@@ -52,6 +54,23 @@ export default function CheckoutPage() {
         router.replace("/cart");
       });
   }, [router]);
+
+  const refreshCheckoutCartRef = useRef<() => void>(() => {});
+  refreshCheckoutCartRef.current = () => {
+    getCart(postalCode || lastDeliveryPin())
+      .then((cart) => {
+        if (!cart || cart.items.length === 0) {
+          router.replace("/cart");
+        } else {
+          setCartSummary(cart);
+        }
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => subscribeCrossTabCart(() => refreshCheckoutCartRef.current()), []);
+
+  useRealtimeRefresh(["catalog", "resellers"], () => refreshCheckoutCartRef.current());
 
   const sessionEmail = session?.user?.email || "";
   const isDemoAccountEmail = /\.(admin|local|test|invalid|localhost)$/i.test(sessionEmail);
@@ -68,93 +87,98 @@ export default function CheckoutPage() {
     }
   }, [session]);
 
-  async function handlePincodeChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const val = e.target.value.replace(/\D/g, "").slice(0, 6);
-    setPostalCode(val);
+  useEffect(() => {
+    const val = postalCode;
     setPincodeHint(null);
+    setAvailableAreas([]);
+    setArea("");
+    setCity("");
+    setState("");
 
-    if (pincodeAbortRef.current) {
-      pincodeAbortRef.current.abort();
-      pincodeAbortRef.current = null;
-    }
-
-    if (val.length < 6) {
+    if (!delivery.valid) {
       setLoadingPincode(false);
-      setAvailableAreas([]);
-      setArea("");
       return;
     }
 
     const controller = new AbortController();
-    pincodeAbortRef.current = controller;
     setLoadingPincode(true);
 
-    try {
-      const res = await fetch(`https://api.postalpincode.in/pincode/${val}`, {
-        signal: controller.signal,
-      });
-      const data = await res.json();
-      if (controller.signal.aborted) return;
+    async function detectAddress() {
+      try {
+        const res = await fetch(`https://api.postalpincode.in/pincode/${val}`, {
+          signal: controller.signal,
+        });
+        const data = await res.json();
+        if (controller.signal.aborted) return;
 
-      const postOffices = data?.[0]?.Status === "Success" ? data[0].PostOffice : null;
-      if (Array.isArray(postOffices) && postOffices.length > 0) {
-        const resolved = resolveCityAndStateFromPostOffices(postOffices);
-        if (resolved.city) setCity(resolved.city);
-        if (resolved.state) setState(resolved.state);
-        setAvailableAreas(resolved.areas);
-        setArea(resolved.area);
-        setPincodeHint(
-          resolved.city && resolved.state
-            ? `Detected: ${[resolved.area, resolved.city, resolved.state].filter(Boolean).join(", ")}`
-            : null
-        );
-      } else {
-        setAvailableAreas([]);
-        setArea("");
-        setPincodeHint("Pincode not found — please enter City & State manually.");
-      }
-    } catch (err: any) {
-      if (err?.name !== "AbortError") {
-        console.error("Failed to fetch pincode details", err);
-        setAvailableAreas([]);
-        setArea("");
-        setPincodeHint("Could not auto-detect pincode — please enter City & State manually.");
-      }
-    } finally {
-      if (pincodeAbortRef.current === controller) {
-        setLoadingPincode(false);
+        const postOffices = data?.[0]?.Status === "Success" ? data[0].PostOffice : null;
+        if (Array.isArray(postOffices) && postOffices.length > 0) {
+          const resolved = resolveCityAndStateFromPostOffices(postOffices);
+          if (resolved.city) setCity(resolved.city);
+          if (resolved.state) setState(resolved.state);
+          setAvailableAreas(resolved.areas);
+          setArea(resolved.area);
+          setPincodeHint(
+            resolved.city && resolved.state
+              ? `Detected: ${[resolved.area, resolved.city, resolved.state].filter(Boolean).join(", ")}`
+              : null
+          );
+        } else {
+          setAvailableAreas([]);
+          setArea("");
+          setPincodeHint("Pincode not found — please enter City & State manually.");
+        }
+      } catch (err: any) {
+        if (err?.name !== "AbortError") {
+          console.error("Failed to fetch pincode details", err);
+          setAvailableAreas([]);
+          setArea("");
+          setPincodeHint("Could not auto-detect pincode — please enter City & State manually.");
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoadingPincode(false);
+        }
       }
     }
-  }
+    void detectAddress();
+    return () => controller.abort();
+  }, [postalCode, delivery.valid]);
 
   async function handlePlaceOrder(e: React.FormEvent) {
     e.preventDefault();
+    if (!cartSummary || !delivery.valid || !delivery.quoted || loading) return;
     setError(null);
     setLoading(true);
 
     const customerName = `${firstName.trim()} ${lastName.trim()}`.trim();
-    const res = await createOrderFromCart({
-      customerName: customerName || undefined,
-      email: email.trim(),
-      line1,
-      line2: area.trim(),
-      city,
-      state,
-      postalCode,
-      country: "IN",
-      phone,
-      paymentMethod,
-      expectedTotalCents: cartSummary.totalCents,
-      expectedSpinVariantId: cartSummary.spinVariantId,
-    });
+    try {
+      const res = await createOrderFromCart({
+        customerName: customerName || undefined,
+        email: email.trim(),
+        line1,
+        line2: area.trim(),
+        city,
+        state,
+        postalCode,
+        country: "IN",
+        phone,
+        paymentMethod,
+        expectedTotalCents: delivery.totalCents,
+        expectedSpinVariantId: cartSummary.spinVariantId,
+      });
 
-    setLoading(false);
-
-    if (!res.ok) {
-      setError(res.error);
-    } else {
-      notifyCartUpdated(0);
-      router.push(`/orders?placed=${res.orderNumber}`);
+      if (!res.ok) {
+        setError(res.error);
+        if (res.code === "CART_CHANGED") setCartSummary(await getCart(postalCode));
+      } else {
+        notifyCartUpdated(0);
+        router.push(`/orders?placed=${res.orderNumber}`);
+      }
+    } catch {
+      setError("Could not confirm your order. Check your orders before retrying.");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -263,7 +287,10 @@ export default function CheckoutPage() {
                       maxLength={6}
                       placeholder="e.g. 110001"
                       value={postalCode}
-                      onChange={handlePincodeChange}
+                      aria-label="Delivery PIN code"
+                      inputMode="numeric"
+                      pattern="[1-9][0-9]{5}"
+                      onChange={e => delivery.changePin(e.target.value)}
                       className="w-full rounded-lg border border-line bg-gray-50/50 px-4 py-3 text-sm text-ink outline-none focus:border-navy-400 focus:bg-white transition-colors tracking-widest font-mono"
                     />
                     {pincodeHint && (
@@ -402,19 +429,14 @@ export default function CheckoutPage() {
                       <span>Items ({cartSummary.items.length})</span>
                       <span className="font-semibold">₹{(cartSummary.subtotalCents / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span>
                     </div>
-                    <div className="flex justify-between items-center text-navy-800">
-                      <span>Shipping</span>
-                      <span className="font-bold text-success">
-                        {cartSummary.shippingCents === 0 ? "FREE" : `₹${(cartSummary.shippingCents / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`}
-                      </span>
-                    </div>
+                    <DeliveryPrice delivery={delivery} />
                     <div className="flex justify-between items-center text-navy-800">
                       <span>{cartSummary.taxLabel || "Estimated GST (18%)"}</span>
                       <span className="font-semibold">₹{(cartSummary.taxCents / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span>
                     </div>
                     <div className="pt-2 border-t border-dashed border-line flex justify-between items-center text-sm font-bold text-navy-900">
-                      <span>Order Total</span>
-                      <span>₹{(cartSummary.totalCents / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span>
+                      <span>{delivery.quoted ? "Order Total" : "Before shipping"}</span>
+                      <span>₹{(delivery.totalCents / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span>
                     </div>
                   </div>
                 )}
@@ -454,9 +476,10 @@ export default function CheckoutPage() {
                   type="submit"
                   variant="primary"
                   loading={loading}
+                  disabled={!delivery.valid || !delivery.quoted}
                   className="w-full py-6 bg-amber-500 text-navy-900 font-bold hover:bg-amber-400 hover:-translate-y-0.5 text-base shadow-[0_4px_14px_rgba(245,158,11,0.25)] transition-all rounded-xl"
                 >
-                  Place Order Now →
+                  {delivery.pending ? "Checking shipping…" : !delivery.valid ? "Enter delivery PIN" : "Place Order Now →"}
                 </Button>
                 
                 <p className="text-center text-[11px] text-navy-400 mt-4 font-medium px-4">

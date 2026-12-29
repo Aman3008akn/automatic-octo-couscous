@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { getBanners, getAllBannersAdmin, createBanner, toggleBannerActive, deleteBanner } from "@/server/banners";
+import { LiveStatusBadge, useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
@@ -26,12 +27,16 @@ export default function AdminBannersPage() {
     loadBanners();
   }, []);
 
-  async function loadBanners() {
-    setLoading(true);
+  async function loadBanners(silent = false) {
+    if (!silent) setLoading(true);
     const data = await getAllBannersAdmin();
     setBanners(data);
-    setLoading(false);
+    if (!silent) setLoading(false);
   }
+
+  useRealtimeRefresh(["catalog"], () => {
+    void loadBanners(true);
+  });
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -112,7 +117,10 @@ export default function AdminBannersPage() {
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="mb-6">
-        <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">Storefront Management</span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">Storefront Management</span>
+          <LiveStatusBadge />
+        </div>
         <h1 className="text-3xl font-display font-bold text-ink">Banners & Promotions</h1>
       </div>
 

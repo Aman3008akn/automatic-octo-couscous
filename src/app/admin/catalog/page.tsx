@@ -3,6 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { getAdminCatalog, deleteAdminProduct } from "@/server/admin-catalog";
+import { getOfficialPickupPin, saveOfficialPickupPin } from "@/server/delivery-actions";
+import { formatOrderINR } from "@/components/orders/order-utils";
+import { PickupPin } from "@/components/storefront/pickup-pin";
+import { LiveStatusBadge, useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -12,19 +16,33 @@ type CatalogProduct = Awaited<ReturnType<typeof getAdminCatalog>>[number];
 export default function AdminCatalogPage() {
   const [loading, setLoading] = useState(true);
   const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [officialPin, setOfficialPin] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [deleteLoading, setDeleteLoading] = useState<string | null>(null);
 
-  function loadCatalog() {
-    setLoading(true);
+  function loadCatalog(silent = false) {
+    if (!silent) setLoading(true);
     getAdminCatalog(searchQuery)
       .then(setProducts)
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   }
+
+  useEffect(() => {
+    getOfficialPickupPin()
+      .then(setOfficialPin)
+      .catch(() => setOfficialPin(null));
+  }, []);
 
   useEffect(() => {
     loadCatalog();
   }, [searchQuery]);
+
+  useRealtimeRefresh(["catalog", "resellers"], () => {
+    loadCatalog(true);
+    getOfficialPickupPin().then(setOfficialPin).catch(() => {});
+  });
 
   async function handleDelete(id: string) {
     if (!confirm("Are you sure you want to delete this product? This action cannot be undone.")) return;
@@ -39,9 +57,12 @@ export default function AdminCatalogPage() {
       {/* Header */}
       <div className="mb-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
-            Store Management
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
+              Store Management
+            </span>
+            <LiveStatusBadge />
+          </div>
           <h1 className="text-3xl font-display font-bold text-ink">Catalog & Products</h1>
         </div>
 
@@ -60,6 +81,18 @@ export default function AdminCatalogPage() {
           </Link>
         </div>
       </div>
+
+      {officialPin !== null && (
+        <PickupPin
+          initial={officialPin}
+          title="Cartygo Official Warehouse Pickup PIN"
+          description={officialPin
+            ? "Used to calculate distance-based shipping for first-party Cartygo Official products."
+            : "Set your dispatch PIN to enable ₹39–₹99 distance shipping on first-party products. Standard ₹99 applies until saved."}
+          action={saveOfficialPickupPin}
+          onSaved={setOfficialPin}
+        />
+      )}
 
       <Card>
         <CardHeader className="border-b border-line pb-3">
@@ -117,10 +150,10 @@ export default function AdminCatalogPage() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-col">
-                          <span className="font-bold text-navy-900">${(p.priceCents / 100).toFixed(2)}</span>
+                          <span className="font-bold text-navy-900 font-mono">{formatOrderINR(p.priceCents)}</span>
                           {p.compareAtCents && (
-                            <span className="text-[10px] text-navy-400 line-through">
-                              ${(p.compareAtCents / 100).toFixed(2)}
+                            <span className="text-[10px] text-navy-400 line-through font-mono">
+                              {formatOrderINR(p.compareAtCents)}
                             </span>
                           )}
                         </div>

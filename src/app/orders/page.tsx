@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useSession } from "@/lib/supabase/hooks";
 import { cancelOrder, getMyOrders } from "@/server/orders";
+import { LiveStatusBadge, useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -80,13 +81,17 @@ export default function CustomerOrdersPage() {
     if (placed) setPlacedOrderNumber(placed);
   }, []);
 
-  function fetchOrders() {
-    setLoading(true);
+  function fetchOrders(silent = false) {
+    if (!silent) setLoading(true);
     setLoadError(null);
     getMyOrders()
       .then((res) => setOrders(res))
-      .catch((err: any) => setLoadError(err?.message || "Failed to load orders."))
-      .finally(() => setLoading(false));
+      .catch((err: any) => {
+        if (!silent) setLoadError(err?.message || "Failed to load orders.");
+      })
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   }
 
   useEffect(() => {
@@ -96,6 +101,14 @@ export default function CustomerOrdersPage() {
       setLoading(false);
     }
   }, [session, sessionStatus]);
+
+  useRealtimeRefresh(
+    ["orders", "support"],
+    () => {
+      if (session) fetchOrders(true);
+    },
+    { enabled: Boolean(session) }
+  );
 
   async function handleCancelOrder(orderId: string) {
     setCancellingId(orderId);
@@ -245,9 +258,12 @@ export default function CustomerOrdersPage() {
       {/* Page Header */}
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-line pb-6">
         <div>
-          <span className="text-[11px] font-mono font-semibold uppercase tracking-widest text-amber-600">
-            Purchase Ledger
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-mono font-semibold uppercase tracking-widest text-amber-600">
+              Purchase Ledger
+            </span>
+            <LiveStatusBadge />
+          </div>
           <h1 className="mt-1 font-display text-3xl sm:text-4xl font-bold text-ink">
             My Orders
           </h1>
@@ -365,7 +381,7 @@ export default function CustomerOrdersPage() {
       {loadError && (
         <div className="mb-6 flex items-center justify-between rounded-xl border border-danger/25 bg-danger/10 p-4 text-sm text-danger">
           <span>{loadError}</span>
-          <Button variant="secondary" onClick={fetchOrders} className="h-8 text-xs">
+          <Button variant="secondary" onClick={() => fetchOrders()} className="h-8 text-xs">
             Retry
           </Button>
         </div>

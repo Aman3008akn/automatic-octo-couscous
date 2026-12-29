@@ -14,7 +14,7 @@ export function WelcomeOffer() {
         onClick={() => dialog.current?.showModal()}
         aria-haspopup="dialog"
         aria-label="Welcome gift"
-        className="flex h-9 items-center gap-1.5 px-3 text-[#b71d2b] hover:text-[#8a1120]"
+        className="flex h-9 items-center gap-1.5 px-3 text-[#996119] hover:text-[#734512]"
       >
         <Gift size={16} />
         <span>Welcome gift</span>
@@ -22,7 +22,7 @@ export function WelcomeOffer() {
       <dialog
         ref={dialog}
         aria-labelledby="welcome-gift-title"
-        className="m-auto w-[min(90vw,380px)] rounded-3xl bg-[#fffaf0] p-7 text-center text-[#103e33] shadow-2xl backdrop:bg-[#08291f]/60"
+        className="m-auto w-[min(90vw,380px)] rounded-3xl bg-[#fffaf0] p-7 text-center text-[#0a1b3b] shadow-2xl backdrop:bg-[#08162f]/60"
       >
         <button
           type="button"
@@ -32,7 +32,7 @@ export function WelcomeOffer() {
         >
           <X size={18} />
         </button>
-        <Gift className="mx-auto mb-4 mt-2 text-[#b71d2b]" size={42} strokeWidth={1.6} />
+        <Gift className="mx-auto mb-4 mt-2 text-[#996119]" size={42} strokeWidth={1.6} />
         <h2 id="welcome-gift-title" className="font-display text-3xl font-bold">
           A gift for you
         </h2>
@@ -43,7 +43,7 @@ export function WelcomeOffer() {
               <p className="my-6 rounded-xl border border-dashed border-[#b69355] bg-white py-5 font-mono text-2xl font-bold tracking-widest">
                 WELCOME15
               </p>
-              <button onClick={() => dialog.current?.close()} className="rounded-full bg-[#103e33] px-6 py-3 text-white">
+              <button onClick={() => dialog.current?.close()} className="rounded-full bg-[#0a1b3b] px-6 py-3 text-white">
                 Continue shopping
               </button>
             </>
@@ -51,7 +51,7 @@ export function WelcomeOffer() {
             <button
               type="button"
               onClick={() => setRevealed(true)}
-              className="mt-6 rounded-full bg-[#b71d2b] px-7 py-3 text-sm font-semibold text-white hover:bg-[#991524]"
+              className="mt-6 rounded-full bg-[#996119] px-7 py-3 text-sm font-semibold text-white hover:bg-[#734512]"
             >
               Open welcome gift
             </button>

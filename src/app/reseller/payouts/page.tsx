@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { getResellerPayoutOverview, requestResellerPayout } from "@/server/payouts";
+import { formatOrderINR } from "@/components/orders/order-utils";
+import { LiveStatusBadge, useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
@@ -17,16 +19,22 @@ export default function ResellerPayoutsPage() {
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  function loadOverview() {
-    setLoading(true);
+  function loadOverview(silent = false) {
+    if (!silent) setLoading(true);
     getResellerPayoutOverview()
       .then((res) => setData(res))
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   }
 
   useEffect(() => {
     loadOverview();
   }, []);
+
+  useRealtimeRefresh(["resellers", "orders"], () => {
+    loadOverview(true);
+  });
 
   async function handleDisbursementRequest(e: React.FormEvent) {
     e.preventDefault();
@@ -64,9 +72,12 @@ export default function ResellerPayoutsPage() {
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       {/* Header */}
       <div className="mb-8">
-        <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
-          Reseller Financial Operations
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
+            Reseller Financial Operations
+          </span>
+          <LiveStatusBadge />
+        </div>
         <h1 className="text-3xl font-display font-bold text-ink">Partner Wallet & Payout Statements</h1>
       </div>
 
@@ -75,8 +86,8 @@ export default function ResellerPayoutsPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="text-xs uppercase tracking-wider font-semibold">Gross Marketplace Sales</CardDescription>
-            <CardTitle className="text-3xl font-display font-bold text-ink">
-              ${((data?.grossSalesCents ?? 0) / 100).toFixed(2)}
+            <CardTitle className="text-3xl font-display font-bold text-ink font-mono">
+              {formatOrderINR(data?.grossSalesCents ?? 0)}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-navy-600">Total customer orders gross value</CardContent>
@@ -85,8 +96,8 @@ export default function ResellerPayoutsPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="text-xs uppercase tracking-wider font-semibold">Platform Commission (15%)</CardDescription>
-            <CardTitle className="text-3xl font-display font-bold text-navy-600">
-              -${((data?.platformFeeCents ?? 0) / 100).toFixed(2)}
+            <CardTitle className="text-3xl font-display font-bold text-navy-600 font-mono">
+              -{formatOrderINR(data?.platformFeeCents ?? 0)}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-navy-400">Cartygo operational tier fee</CardContent>
@@ -95,8 +106,8 @@ export default function ResellerPayoutsPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="text-xs uppercase tracking-wider font-semibold">Net Earnings</CardDescription>
-            <CardTitle className="text-3xl font-display font-bold text-success">
-              ${((data?.netEarningsCents ?? 0) / 100).toFixed(2)}
+            <CardTitle className="text-3xl font-display font-bold text-success font-mono">
+              {formatOrderINR(data?.netEarningsCents ?? 0)}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-navy-600">Net revenue after fee deduction</CardContent>
@@ -105,8 +116,8 @@ export default function ResellerPayoutsPage() {
         <Card className="border-amber-400 bg-amber-50/20">
           <CardHeader className="pb-2">
             <CardDescription className="text-xs uppercase tracking-wider font-semibold text-amber-700">Available for Payout</CardDescription>
-            <CardTitle className="text-3xl font-display font-bold text-navy-900">
-              ${((data?.availableCents ?? 0) / 100).toFixed(2)}
+            <CardTitle className="text-3xl font-display font-bold text-navy-900 font-mono">
+              {formatOrderINR(data?.availableCents ?? 0)}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-navy-600">Cleared balance eligible for transfer</CardContent>
@@ -139,7 +150,7 @@ export default function ResellerPayoutsPage() {
               <form onSubmit={handleDisbursementRequest} className="flex flex-col sm:flex-row items-end gap-3">
                 <div className="flex-1 w-full">
                   <label className="block text-xs font-semibold uppercase text-navy-600 mb-1">
-                    Disbursement Amount ($ USD)
+                    Disbursement Amount (₹ INR)
                   </label>
                   <input
                     type="number"
@@ -148,7 +159,7 @@ export default function ResellerPayoutsPage() {
                     max={(data?.availableCents ?? 0) / 100}
                     value={requestAmount}
                     onChange={(e) => setRequestAmount(e.target.value)}
-                    placeholder={`Max: $${((data?.availableCents ?? 0) / 100).toFixed(2)}`}
+                    placeholder={`Max: ${formatOrderINR(data?.availableCents ?? 0)}`}
                     className="w-full rounded-card border border-line bg-white px-3.5 py-2 text-sm font-bold text-ink outline-none focus:border-navy-400"
                   />
                 </div>
@@ -186,8 +197,8 @@ export default function ResellerPayoutsPage() {
                           Requested on {new Date(po.createdAt).toLocaleDateString()}
                         </p>
                       </div>
-                      <div className="text-right font-bold text-navy-900 text-base">
-                        ${(po.amountCents / 100).toFixed(2)}
+                      <div className="text-right font-bold text-navy-900 text-base font-mono">
+                        {formatOrderINR(po.amountCents)}
                       </div>
                     </div>
                   ))}
@@ -208,7 +219,7 @@ export default function ResellerPayoutsPage() {
             <CardContent className="space-y-3 text-xs text-navy-600">
               <div className="flex justify-between py-1 border-b border-line">
                 <span>Payout Method:</span>
-                <span className="font-semibold text-ink">ACH Direct Deposit</span>
+                <span className="font-semibold text-ink">IMPS / NEFT / UPI Bank Transfer</span>
               </div>
               <div className="flex justify-between py-1 border-b border-line">
                 <span>Account Status:</span>

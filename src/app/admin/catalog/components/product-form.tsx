@@ -198,9 +198,9 @@ export function ProductForm({
             
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-navy-900 mb-1">Selling Price (USD) *</label>
+                <label className="block text-xs font-semibold text-navy-900 mb-1">Selling Price (INR) *</label>
                 <div className="relative">
-                  <span className="absolute left-3 top-2 text-navy-400">$</span>
+                  <span className="absolute left-3 top-2 text-navy-400">₹</span>
                   <input
                     required
                     type="number"
@@ -208,23 +208,23 @@ export function ProductForm({
                     min="0"
                     value={formData.priceUsd}
                     onChange={(e) => setFormData({ ...formData, priceUsd: e.target.value })}
-                    placeholder="99.99"
+                    placeholder="499"
                     className="w-full rounded-card border border-line p-2 pl-7 text-sm focus:border-navy-400 outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-navy-900 mb-1">Compare-at Price (Discounted From)</label>
+                <label className="block text-xs font-semibold text-navy-900 mb-1">Compare-at Price (INR, Discounted From)</label>
                 <div className="relative">
-                  <span className="absolute left-3 top-2 text-navy-400">$</span>
+                  <span className="absolute left-3 top-2 text-navy-400">₹</span>
                   <input
                     type="number"
                     step="0.01"
                     min="0"
                     value={formData.compareAtUsd}
                     onChange={(e) => setFormData({ ...formData, compareAtUsd: e.target.value })}
-                    placeholder="129.99"
+                    placeholder="699"
                     className="w-full rounded-card border border-line p-2 pl-7 text-sm focus:border-navy-400 outline-none"
                   />
                 </div>

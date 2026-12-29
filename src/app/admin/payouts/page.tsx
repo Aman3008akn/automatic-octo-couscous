@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { getAdminPayoutQueue, processAdminPayout } from "@/server/payouts";
+import { formatOrderINR } from "@/components/orders/order-utils";
+import { LiveStatusBadge, useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
@@ -12,37 +14,62 @@ export default function AdminPayoutsQueuePage() {
   const [loading, setLoading] = useState(true);
   const [payouts, setPayouts] = useState<PayoutItem[]>([]);
   const [procLoading, setProcLoading] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  function loadQueue() {
-    setLoading(true);
+  function loadQueue(silent = false) {
+    if (!silent) setLoading(true);
+    setError(null);
     getAdminPayoutQueue()
       .then((res) => setPayouts(res))
-      .finally(() => setLoading(false));
+      .catch((err: any) => {
+        if (!silent) setError(err?.message || "Failed to load payout requests.");
+      })
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   }
 
   useEffect(() => {
     loadQueue();
   }, []);
 
+  useRealtimeRefresh(["resellers"], () => {
+    loadQueue(true);
+  });
+
   async function handleApprove(id: string) {
     setProcLoading(id);
-    await processAdminPayout(id);
+    setError(null);
+    const res = await processAdminPayout(id);
     setProcLoading(null);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
     loadQueue();
   }
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="mb-8">
-        <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
-          Finance Control Tower
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
+            Finance Control Tower
+          </span>
+          <LiveStatusBadge />
+        </div>
         <h1 className="text-3xl font-display font-bold text-ink">Reseller Payout Disbursements</h1>
       </div>
 
+      {error && (
+        <div className="mb-6 rounded-card border border-danger/30 bg-danger/10 p-3 text-xs font-semibold text-danger">
+          {error}
+        </div>
+      )}
+
       <Card>
         <CardHeader className="border-b border-line pb-3">
-          <CardTitle className="text-lg">Pending Disbursement Requests ({payouts.length})</CardTitle>
+          <CardTitle className="text-lg">Disbursement Requests ({payouts.length})</CardTitle>
           <CardDescription>Finance authorization queue for partner bank transfers</CardDescription>
         </CardHeader>
 
@@ -70,8 +97,8 @@ export default function AdminPayoutsQueuePage() {
                   </div>
 
                   <div className="flex items-center gap-4">
-                    <span className="text-lg font-bold text-navy-900">
-                      ${(po.amountCents / 100).toFixed(2)} USD
+                    <span className="text-lg font-bold text-navy-900 font-mono">
+                      {formatOrderINR(po.amountCents)}
                     </span>
                     {po.status !== "PROCESSED" ? (
                       <Button

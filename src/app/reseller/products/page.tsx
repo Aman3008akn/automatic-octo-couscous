@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { getMyResellerProducts, toggleProductVisibility } from "@/server/reseller-products";
+import { LiveStatusBadge, useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
@@ -22,6 +23,10 @@ export default function ResellerProductsListPage() {
       .then((res) => setProducts(res))
       .finally(() => setLoading(false));
   }, []);
+
+  useRealtimeRefresh(["catalog"], () => {
+    getMyResellerProducts().then(setProducts).catch(() => {});
+  });
 
   async function handleStatusChange(productId: string, newStatus: "APPROVED" | "UNPUBLISHED" | "DRAFT") {
     setUpdatingId(productId);
@@ -58,9 +63,12 @@ export default function ResellerProductsListPage() {
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
-            Seller Catalog Management
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
+              Seller Catalog Management
+            </span>
+            <LiveStatusBadge />
+          </div>
           <h1 className="text-3xl font-display font-bold text-ink">My Products & Inventory</h1>
         </div>
 

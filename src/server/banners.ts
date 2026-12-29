@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/authz";
 import { revalidatePath } from "next/cache";
+import { broadcastRealtime } from "./realtime";
 
 export async function getBanners(position?: string) {
   try {
@@ -45,6 +46,7 @@ export async function createBanner(data: {
     });
     revalidatePath("/");
     revalidatePath("/admin/banners");
+    await broadcastRealtime("catalog", "banners.updated", { entityId: banner.id });
     return { ok: true, data: banner };
   } catch (error: any) {
     console.error("Error creating banner:", error);
@@ -61,6 +63,7 @@ export async function toggleBannerActive(id: string, isActive: boolean) {
     });
     revalidatePath("/");
     revalidatePath("/admin/banners");
+    await broadcastRealtime("catalog", "banners.updated", { entityId: id });
     return { ok: true };
   } catch (error: any) {
     console.error("Error toggling banner:", error);
@@ -76,6 +79,7 @@ export async function deleteBanner(id: string) {
     });
     revalidatePath("/");
     revalidatePath("/admin/banners");
+    await broadcastRealtime("catalog", "banners.updated", { entityId: id });
     return { ok: true };
   } catch (error: any) {
     console.error("Error deleting banner:", error);

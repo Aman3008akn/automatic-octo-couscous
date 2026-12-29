@@ -3,6 +3,7 @@ import { ProductCard } from "@/components/storefront/product-card";
 import { Footer } from "@/components/storefront/footer";
 import { SortDropdown } from "@/components/storefront/sort-dropdown";
 import { AutoScrollToProducts } from "@/components/storefront/auto-scroll-to-products";
+import { LiveRefresher } from "@/components/providers/realtime-provider";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -57,6 +58,7 @@ export default async function SearchResultsPage({ searchParams }: SearchPageProp
 
   return (
     <div className="store-search min-h-screen bg-paper flex flex-col">
+      <LiveRefresher topics={["catalog"]} />
       <AutoScrollToProducts />
       <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8 flex-1">
         {/* Results Header */}
@@ -162,7 +164,6 @@ export default async function SearchResultsPage({ searchParams }: SearchPageProp
               </div>
             ) : (
               <div
-                data-midnight-section="true"
                 className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6"
               >
                 {items.map((prod) => (

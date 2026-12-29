@@ -521,6 +521,7 @@ model ProductReview {
   rating           Int      // 1 to 5 stars
   title            String?
   comment          String
+  photoUrls        String[] @default([])
   verifiedPurchase Boolean  @default(false)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt

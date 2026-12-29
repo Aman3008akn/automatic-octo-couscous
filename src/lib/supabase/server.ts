@@ -1,4 +1,6 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import type { RealtimeClientOptions } from "@supabase/supabase-js";
+import WebSocket from "ws";
 import { cookies } from "next/headers";
 
 export function createClient() {
@@ -8,6 +10,8 @@ export function createClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      // Node 20 needs an explicit transport. ws uses Node event types instead of DOM event types.
+      realtime: { transport: WebSocket as unknown as RealtimeClientOptions["transport"] },
       cookies: {
         get(name: string) {
           return cookieStore.get(name)?.value;

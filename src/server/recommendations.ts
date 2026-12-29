@@ -1,3 +1,4 @@
+import { withProductRatings } from "./product-ratings";
 import { prisma } from "@/lib/prisma";
 import type { ProductCardProps } from "@/components/storefront/product-card";
 
@@ -134,14 +135,12 @@ export async function getRelatedProducts({
         priceCents: pPrice,
         compareAtCents: compareAt,
         discountPercent,
-        rating: 4.8,
-        reviewCount: Math.floor(Math.random() * 25) + 12,
         sellerName: p.resellerProfile?.legalName || "Verified Reseller",
         availableStock: mainVariant?.inventory?.available ?? 10,
       };
     });
 
-    return topPicks;
+    return await withProductRatings(topPicks);
   } catch (err) {
     console.error("Error fetching related products:", err);
     return [];

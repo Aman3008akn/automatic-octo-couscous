@@ -1,0 +1,373 @@
+@font-face {
+  font-family: "Great Vibes";
+  font-display: swap;
+  src: url("/fonts/great-vibes.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "New Year Fraunces";
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/fraunces-semibold.woff2") format("woff2");
+}
+
+.shop {
+  container-type: inline-size;
+  color: #0b1939;
+  --display: "New Year Fraunces", Georgia, serif;
+  --gold: #ffdb91;
+}
+
+.hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  aspect-ratio: 2115 / 744;
+  border-radius: 20px;
+  background: #010d25;
+  color: #fffdf7;
+  box-shadow: 0 6px 18px #13285012;
+}
+
+.art,
+.fireworks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.fireworks {
+  mix-blend-mode: screen;
+}
+
+.message {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 41.5%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding-top: 1cqw;
+}
+
+.message h1 {
+  font: 600 6.95cqw/1.04 var(--display);
+  letter-spacing: -.055em;
+}
+
+.script,
+.categories h2 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.45cqw;
+}
+
+.script {
+  font: 400 5.7cqw/.88 "Great Vibes", cursive;
+  color: var(--gold);
+  letter-spacing: normal;
+}
+
+.script svg {
+  width: 4.2cqw;
+  filter: drop-shadow(0 0 7px #ffb84f70);
+}
+
+.script svg:last-child,
+.categories h2 svg:last-child {
+  transform: scaleX(-1);
+}
+
+.countdown,
+.greeting {
+  display: flex;
+  align-items: center;
+  margin: 1.75cqw 0 2cqw;
+  min-height: 4cqw;
+}
+
+.greeting {
+  font-size: max(13px, 1.4cqw);
+  color: var(--gold);
+}
+
+.countdown > span {
+  position: relative;
+  min-width: max(61px, 6cqw);
+  font-size: max(9px, .78cqw);
+  font-weight: 500;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  line-height: 1.25;
+  color: #f3e4ce;
+}
+
+.countdown strong {
+  display: block;
+  margin-bottom: .45cqw;
+  font-size: max(19px, 2.4cqw);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -.03em;
+  color: #fff;
+}
+
+.shortUnit {
+  display: none;
+}
+
+.countdown > span + span::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  inset-block: 10%;
+  width: 1px;
+  background: linear-gradient(transparent, #e6c382bd, transparent);
+}
+
+.actions,
+.primary,
+.celebrate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: max(6px, .72cqw);
+}
+
+.actions {
+  font-weight: 600;
+  font-size: max(12px, 1.18cqw);
+  gap: 1cqw;
+}
+
+.primary,
+.celebrate {
+  min-height: max(38px, 3.8cqw);
+  padding: 0 1.8cqw;
+  border-radius: 999px;
+  transition: background-color .2s, box-shadow .2s;
+}
+
+.actions svg {
+  width: 1.25em;
+  height: 1.25em;
+}
+
+.primary {
+  color: #08162f;
+  background: linear-gradient(110deg, #ffedbd, #ffca69);
+  box-shadow: 0 3px 16px #ffbb4f1f;
+}
+
+.primary:hover {
+  box-shadow: 0 1px 20px #ffbb4f59;
+}
+
+.celebrate {
+  border: 1px solid #ffda9099;
+  background: #09193666;
+}
+
+.celebrate svg {
+  color: var(--gold);
+}
+
+.celebrate:hover {
+  background-color: #203252;
+}
+
+.categories {
+  margin-top: clamp(28px, 2.7cqw, 36px);
+}
+
+.categories h2 {
+  font: 600 clamp(22px, 2.55cqw, 34px)/1.2 var(--display);
+  letter-spacing: -.035em;
+  gap: 14px;
+}
+
+.categories h2 svg {
+  width: 1.55em;
+  color: #c18d32;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  margin-top: clamp(18px, 2cqw, 26px);
+  row-gap: 20px;
+}
+
+.grid a {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 12px;
+  font-size: clamp(12px, 1.13cqw, 15px);
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  border-radius: 12px;
+}
+
+.disc {
+  display: grid;
+  place-items: center;
+  width: 79%;
+  max-width: 130px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 27%, #fff, #fff9ed 65%, #f9eacb);
+  border: 1px solid #f0deb8;
+}
+
+.product {
+  width: 80%;
+  aspect-ratio: 1;
+  background: url("/images/new-year/categories.webp") no-repeat;
+  background-size: 400% 200%;
+  mix-blend-mode: multiply;
+  transition: transform .25s;
+}
+
+@media (hover: hover) {
+  .grid a:hover .product {
+    transform: translateY(-3%) scale(1.08);
+  }
+
+  .grid a:hover .disc {
+    border-color: #d7a34b;
+  }
+}
+
+@media (max-width: 960px) {
+  .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .countdown > span {
+    letter-spacing: .05em;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 960px) {
+  .message {
+    width: 38%;
+  }
+
+  .unit {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .shortUnit {
+    display: inline;
+  }
+
+  .countdown > span {
+    min-width: 7.6cqw;
+    font-size: max(8px, 1.1cqw);
+  }
+
+  .primary,
+  .celebrate {
+    padding: 0 1.2cqw;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 740px) {
+  .primary svg {
+    display: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .hero {
+    aspect-ratio: 4 / 5;
+    border-radius: 16px;
+  }
+
+  .message {
+    width: 100%;
+    height: 58cqw;
+    padding-top: 3.5cqw;
+  }
+
+  .message h1 {
+    font-size: 12.8cqw;
+  }
+
+  .script {
+    font-size: 10.5cqw;
+    gap: 2.5cqw;
+  }
+
+  .script svg {
+    width: 8cqw;
+  }
+
+  .countdown,
+  .greeting {
+    min-height: 10cqw;
+    margin: 3cqw 0 4cqw;
+  }
+
+  .greeting {
+    font-size: 4cqw;
+  }
+
+  .countdown > span {
+    min-width: 17cqw;
+    font-size: max(8px, 2.3cqw);
+  }
+
+  .countdown strong {
+    font-size: 6cqw;
+    margin-bottom: 1cqw;
+  }
+
+  .actions {
+    font-size: max(12px, 3.5cqw);
+    gap: 3cqw;
+  }
+
+  .primary,
+  .celebrate {
+    min-height: max(38px, 10.5cqw);
+    padding: 0 4.5cqw;
+  }
+
+  .grid {
+    row-gap: 17px;
+  }
+
+  .grid a {
+    gap: 8px;
+    font-size: clamp(11px, 3.1cqw, 13px);
+  }
+
+  .disc {
+    width: 87%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fireworks,
+  .celebrate {
+    display: none;
+  }
+
+  .grid a:hover .product {
+    transform: none;
+  }
+}

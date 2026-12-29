@@ -4,6 +4,9 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession, requireRole } from "@/lib/authz";
 import { getCart } from "./cart";
+import { enrichOrderItems } from "./order-enrichment";
+import { broadcastRealtime, broadcastRealtimeBatch } from "./realtime";
+import { PIN_PATTERN } from "./shipping";
 import { orderLines } from "@/lib/christmas-spin";
 import {
   ORDER_DELIVERY_MS,
@@ -37,7 +40,7 @@ const checkoutSchema = z.object({
   line2: z.string().optional(),
   city: z.string().min(2, "City is required."),
   state: z.string().min(2, "State is required."),
-  postalCode: z.string().min(3, "Postal code is required."),
+  postalCode: z.string().trim().regex(PIN_PATTERN, "Enter a valid six-digit delivery PIN."),
   country: z.string().min(2, "Country is required."),
   phone: z.string().min(6, "Phone number is required."),
   paymentMethod: z.enum(["CARD", "COD"]),
@@ -87,13 +90,13 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
   const data = parsed.data;
 
   // 1. Fetch current cart
-  const cart = await getCart();
+  const cart = await getCart(data.postalCode);
   if (!cart || cart.items.length === 0) {
     return { ok: false, error: "Your shopping cart is empty.", code: "EMPTY_CART" };
   }
   if ((data.expectedTotalCents !== undefined && data.expectedTotalCents !== cart.totalCents) ||
-      (data.expectedSpinVariantId !== undefined && data.expectedSpinVariantId !== cart.spinVariantId)) {
-    return { ok: false, code: "CART_CHANGED", error: "Your cart or offer changed. Review your cart before ordering." };
+    (data.expectedSpinVariantId !== undefined && data.expectedSpinVariantId !== cart.spinVariantId)) {
+    return { ok: false, code: "CART_CHANGED", error: "Prices or delivery charges changed. Check your updated total before ordering." };
   }
   const pricedItems = cart.items.flatMap((item) => orderLines(item));
 
@@ -261,6 +264,10 @@ export async function createOrderFromCart(input: CheckoutInput): Promise<OrderAc
     }
 
     revalidateOrderPaths(result.orderNumber);
+    await broadcastRealtimeBatch([
+      { topic: "orders", event: "orders.updated", payload: { orderNumber: result.orderNumber, entityId: result.order.id } },
+      { topic: "catalog", event: "catalog.updated" },
+    ]);
     return { ok: true, orderId: result.order.id, orderNumber: result.orderNumber, emailSent, emailWarning };
   } catch (error) {
     console.error("Error creating order from cart:", error);
@@ -321,52 +328,8 @@ export async function confirmOrderPayment(orderId: string, paymentIntentId: stri
     });
   });
 
+  await broadcastRealtime("orders", "orders.updated", { orderNumber: order.orderNumber, entityId: orderId });
   return { ok: true };
-}
-
-/** Enrich order items with product slug, primary image URL, and seller name in one batched query. */
-async function enrichOrderItems<T extends { variantId: string }>(items: T[]) {
-  const variantIds = Array.from(
-    new Set(items.map((item) => item.variantId).filter((id) => /^[0-9a-fA-F]{24}$/.test(id)))
-  );
-
-  if (variantIds.length === 0) {
-    return items.map((item) => ({
-      ...item,
-      productSlug: null as string | null,
-      imageUrl: null as string | null,
-      sellerName: "Verified Reseller",
-    }));
-  }
-
-  const variants = await prisma.productVariant.findMany({
-    where: { id: { in: variantIds } },
-    select: {
-      id: true,
-      product: {
-        select: {
-          slug: true,
-          images: { take: 1, orderBy: { sortOrder: "asc" }, select: { url: true } },
-          resellerProfile: { select: { storeName: true, legalName: true } },
-        },
-      },
-    },
-  });
-
-  const variantMap = new Map(variants.map((v) => [v.id, v]));
-
-  return items.map((item) => {
-    const variant = variantMap.get(item.variantId);
-    return {
-      ...item,
-      productSlug: variant?.product?.slug ?? null,
-      imageUrl: variant?.product?.images?.[0]?.url ?? null,
-      sellerName:
-        variant?.product?.resellerProfile?.storeName?.trim() ||
-        variant?.product?.resellerProfile?.legalName?.trim() ||
-        "Cartygo Official",
-    };
-  });
 }
 
 /**
@@ -530,6 +493,7 @@ export async function markOrderQualityChecked(orderId: string, notes?: string) {
   });
 
   revalidateOrderPaths(order.orderNumber);
+  await broadcastRealtime("orders", "orders.updated", { orderNumber: order.orderNumber, entityId: orderId });
   return { ok: true as const, qualityCheckedAt: checkedAt };
 }
 
@@ -620,6 +584,10 @@ export async function updateFulfillmentStatus(orderId: string, toStatus: OrderSt
     }
 
     revalidateOrderPaths(order.orderNumber);
+    await broadcastRealtimeBatch([
+      { topic: "orders", event: "orders.updated", payload: { orderNumber: order.orderNumber, entityId: orderId } },
+      ...(toStatus === "CANCELLED" ? [{ topic: "catalog" as const, event: "catalog.updated" as const }] : []),
+    ]);
     return { ok: true };
   } catch (error) {
     return { ok: false, error: (error as Error).message };
@@ -745,6 +713,10 @@ export async function cancelOrder(orderId: string) {
   }
 
   revalidateOrderPaths(order.orderNumber);
+  await broadcastRealtimeBatch([
+    { topic: "orders", event: "orders.updated", payload: { orderNumber: order.orderNumber, entityId: orderId } },
+    { topic: "catalog", event: "catalog.updated" },
+  ]);
   return { ok: true };
 }
 
@@ -840,31 +812,35 @@ export async function requestOrderReturnOrReplacement(
   await Promise.allSettled([
     ...(recipientEmail && isDeliverableEmail(recipientEmail)
       ? [
-          sendAfterSalesNotificationEmail({
-            toEmail: recipientEmail,
-            customerName,
-            orderNumber: order.orderNumber,
-            type,
-            status: "REQUESTED",
-            reason,
-          }),
-        ]
+        sendAfterSalesNotificationEmail({
+          toEmail: recipientEmail,
+          customerName,
+          orderNumber: order.orderNumber,
+          type,
+          status: "REQUESTED",
+          reason,
+        }),
+      ]
       : []),
     ...(supportEmail && supportEmail !== recipientEmail
       ? [
-          sendAfterSalesNotificationEmail({
-            toEmail: supportEmail,
-            customerName: `Cartygo Ops (${customerName})`,
-            orderNumber: order.orderNumber,
-            type,
-            status: "REQUESTED",
-            reason: details ? `${reason} — ${details}` : reason,
-          }),
-        ]
+        sendAfterSalesNotificationEmail({
+          toEmail: supportEmail,
+          customerName: `Cartygo Ops (${customerName})`,
+          orderNumber: order.orderNumber,
+          type,
+          status: "REQUESTED",
+          reason: details ? `${reason} — ${details}` : reason,
+        }),
+      ]
       : []),
   ]);
 
   revalidateOrderPaths(order.orderNumber);
+  await broadcastRealtimeBatch([
+    { topic: "orders", event: "orders.updated", payload: { orderNumber: order.orderNumber, entityId: orderId } },
+    { topic: "support", event: "support.updated", payload: { orderNumber: order.orderNumber, entityId: reqRecord.id } },
+  ]);
   return { ok: true as const, requestId: reqRecord.id };
 }
 
@@ -966,6 +942,9 @@ export async function reportOrderDeliveryDelay(
   });
 
   revalidateOrderPaths(order.orderNumber);
+  await broadcastRealtimeBatch([
+    { topic: "orders", event: "orders.updated", payload: { orderNumber: order.orderNumber, entityId: orderId } },
+    { topic: "support", event: "support.updated", payload: { orderNumber: order.orderNumber, entityId: ticket.id } },
+  ]);
   return { ok: true as const, ticketNumber: ticket.ticketNumber };
 }
-

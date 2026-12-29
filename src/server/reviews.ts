@@ -1,14 +1,19 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
+import { z } from "zod";
 import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import { requireSession, UnauthorizedError } from "@/lib/authz";
+import { broadcastRealtime } from "./realtime";
+import { prepareReviewPhotos, saveWithReviewPhotos } from "./review-photos";
 
 export interface ReviewItem {
   id: string;
   userName: string;
   rating: number;
-  title?: string | null;
+  title: string | null;
   comment: string;
+  photoUrls: string[];
   verifiedPurchase: boolean;
   createdAt: string;
 }
@@ -16,202 +21,91 @@ export interface ReviewItem {
 export interface ReviewStats {
   averageRating: number;
   totalReviews: number;
-  ratingDistribution: { [star: number]: number };
+  ratingDistribution: Record<number, number>;
   reviews: ReviewItem[];
 }
 
-export async function getProductReviews(productId: string): Promise<ReviewStats> {
-  try {
-    const db = prisma as any;
-    let dbReviews: any[] = [];
-    
-    try {
-      if (db.productReview) {
-        dbReviews = await db.productReview.findMany({
-          where: { productId },
-          orderBy: { createdAt: "desc" },
-          take: 50,
-        });
-      }
-    } catch {
-      // If collection doesn't exist yet
-      dbReviews = [];
-    }
+const publicFields = {
+  id: true, userName: true, rating: true, title: true, comment: true,
+  photoUrls: true, verifiedPurchase: true, createdAt: true,
+} as const;
 
-    // Default starter reviews to ensure social proof when a product is brand new
-    const fallbackReviews: ReviewItem[] = [
-      {
-        id: "seed-1",
-        userName: "Rahul Sharma",
-        rating: 5,
-        title: "Superb quality, completely genuine!",
-        comment: "Packaging was pristine and product arrived within 2 days. 100% authentic item from verified reseller. Very satisfied!",
-        verifiedPurchase: true,
-        createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: "seed-2",
-        userName: "Priya Patel",
-        rating: 5,
-        title: "Value for money purchase",
-        comment: "Exactly as described in the specifications. Great build quality and customer support was quick to respond.",
-        verifiedPurchase: true,
-        createdAt: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: "seed-3",
-        userName: "Vikram Malhotra",
-        rating: 4,
-        title: "Good experience overall",
-        comment: "Delivery was fast. Item works smoothly and looks premium. Would recommend buying from Cartygo.",
-        verifiedPurchase: false,
-        createdAt: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString(),
-      },
-    ];
-
-    const mappedDbReviews: ReviewItem[] = dbReviews.map((r: any) => ({
-      id: r.id,
-      userName: r.userName || "Customer",
-      rating: r.rating,
-      title: r.title,
-      comment: r.comment,
-      verifiedPurchase: Boolean(r.verifiedPurchase),
-      createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : new Date().toISOString(),
-    }));
-
-    const allReviews = mappedDbReviews.length > 0 ? mappedDbReviews : fallbackReviews;
-
-    // Calculate statistics
-    const totalReviews = allReviews.length;
-    const sumRatings = allReviews.reduce((acc, r) => acc + r.rating, 0);
-    const averageRating = totalReviews > 0 ? Number((sumRatings / totalReviews).toFixed(1)) : 5.0;
-
-    const ratingDistribution: { [star: number]: number } = {
-      5: 0,
-      4: 0,
-      3: 0,
-      2: 0,
-      1: 0,
-    };
-
-    allReviews.forEach((r) => {
-      const star = Math.max(1, Math.min(5, Math.round(r.rating)));
-      ratingDistribution[star] = (ratingDistribution[star] || 0) + 1;
-    });
-
-    return {
-      averageRating,
-      totalReviews,
-      ratingDistribution,
-      reviews: allReviews,
-    };
-  } catch (err) {
-    console.error("Error fetching product reviews:", err);
-    return {
-      averageRating: 4.8,
-      totalReviews: 3,
-      ratingDistribution: { 5: 2, 4: 1, 3: 0, 2: 0, 1: 0 },
-      reviews: [],
-    };
-  }
+function publicReview(row: Omit<ReviewItem, "createdAt"> & { createdAt: Date }): ReviewItem {
+  return { ...row, photoUrls: row.photoUrls ?? [], createdAt: row.createdAt.toISOString() };
 }
 
-export async function submitProductReview(data: {
-  productId: string;
-  productSlug?: string;
-  rating: number;
-  title?: string;
-  comment: string;
-  userName?: string;
-  userEmail?: string;
-}) {
+export async function getProductReviews(productId: string): Promise<ReviewStats> {
+  const [rows, counts] = await Promise.all([
+    prisma.productReview.findMany({
+      where: { productId }, select: publicFields, orderBy: { createdAt: "desc" }, take: 50,
+    }),
+    prisma.productReview.groupBy({ by: ["rating"], where: { productId }, _count: { _all: true } }),
+  ]);
+  let totalReviews = 0, sum = 0;
+  const ratingDistribution: Record<number, number> = {};
+  for (const { rating, _count } of counts) {
+    ratingDistribution[rating] = _count._all;
+    totalReviews += _count._all;
+    sum += rating * _count._all;
+  }
+  return {
+    averageRating: totalReviews ? Number((sum / totalReviews).toFixed(1)) : 0,
+    totalReviews, ratingDistribution, reviews: rows.map(publicReview),
+  };
+}
+
+const reviewInput = z.object({
+  productId: z.string().regex(/^[a-f0-9]{24}$/i),
+  rating: z.number().int().min(1).max(5),
+  title: z.string().trim().max(120).optional(),
+  comment: z.string().trim().min(5).max(3000),
+  userName: z.string().trim().max(80).optional(),
+});
+
+export async function submitProductReview(data: z.input<typeof reviewInput>, photos: FormData) {
+  const parsed = reviewInput.safeParse(data);
+  if (!parsed.success) return { ok: false, error: "Check your rating, name and review text." } as const;
+  const { productId, rating, title, comment, userName } = parsed.data;
   try {
-    const { productId, productSlug, rating, title, comment, userName, userEmail } = data;
-
-    if (!productId) {
-      return { ok: false, error: "Product ID is required." };
+    const files = photos.getAll("photos");
+    const session = await requireSession().catch(error => {
+      if (error instanceof UnauthorizedError) return null;
+      throw error;
+    });
+    if (files.length && !session) {
+      return { ok: false, error: "Please sign in to attach photos." } as const;
     }
-    if (!rating || rating < 1 || rating > 5) {
-      return { ok: false, error: "Please select a star rating between 1 and 5." };
-    }
-    if (!comment || comment.trim().length < 5) {
-      return { ok: false, error: "Please provide a review comment (minimum 5 characters)." };
-    }
+    const product = await prisma.product.findUnique({
+      where: { id: productId }, select: { slug: true, status: true, variants: { select: { id: true } } },
+    });
+    if (product?.status !== "APPROVED") return { ok: false, error: "Product is unavailable." } as const;
 
-    const reviewerName = userName?.trim() || "Verified Buyer";
-    const db = prisma as any;
-
-    // Check if user has purchased this product
-    let isVerified = false;
-    let matchedUserId: string | null = null;
-
-    if (userEmail) {
-      try {
-        const user = await prisma.user.findUnique({
-          where: { email: userEmail.toLowerCase() },
-          include: {
-            orders: {
-              include: { items: true },
-            },
-          },
-        });
-
-        if (user) {
-          matchedUserId = user.id;
-          // Check if any order item matches this product's variants
-          const productWithVariants = await prisma.product.findUnique({
-            where: { id: productId },
-            include: { variants: true },
-          });
-
-          const variantIds = new Set(productWithVariants?.variants.map((v) => v.id) || []);
-          isVerified = user.orders.some((o) =>
-            o.items.some((item) => variantIds.has(item.variantId))
-          );
-        }
-      } catch (checkErr) {
-        console.warn("Could not verify purchase history:", checkErr);
-      }
-    }
-
-    // Insert review into database
-    let createdReview: any = null;
-    if (db.productReview) {
-      createdReview = await db.productReview.create({
-        data: {
-          productId,
-          userId: matchedUserId,
-          userName: reviewerName,
-          userEmail: userEmail || null,
-          rating: Math.round(rating),
-          title: title?.trim() || null,
-          comment: comment.trim(),
-          verifiedPurchase: isVerified,
-        },
-      });
-    }
-
-    if (productSlug) {
-      revalidatePath(`/products/${productSlug}`);
-    }
-
-    return {
-      ok: true,
-      review: {
-        id: createdReview?.id || `rev-${Date.now()}`,
-        userName: reviewerName,
-        rating: Math.round(rating),
-        title: title?.trim() || null,
-        comment: comment.trim(),
-        verifiedPurchase: isVerified,
-        createdAt: new Date().toISOString(),
+    const images = await prepareReviewPhotos(files).catch(() => null);
+    if (!images) return { ok: false, error: "Could not read those photos. Choose up to 3 valid photos." } as const;
+    const purchase = session && await prisma.orderItem.findFirst({
+      where: {
+        order: { userId: session.user.id, status: "DELIVERED" },
+        variantId: { in: product.variants.map(v => v.id) },
       },
-    };
-  } catch (err: any) {
-    console.error("Error submitting review:", err);
-    return {
-      ok: false,
-      error: err?.message || "Failed to submit review. Please try again.",
-    };
+      select: { id: true },
+    });
+    const review = await saveWithReviewPhotos(productId, images, photoUrls =>
+      prisma.productReview.create({
+        data: {
+          productId, userId: session?.user.id, userEmail: session?.user.email,
+          userName: userName || session?.user.name || "Customer",
+          rating, title: title || null, comment, photoUrls, verifiedPurchase: !!purchase,
+        },
+        select: publicFields,
+      })
+    );
+    revalidatePath(`/products/${product.slug}`);
+    revalidatePath("/");
+    revalidatePath("/search");
+    await broadcastRealtime("catalog", "reviews.updated", { productId, slug: product.slug });
+    return { ok: true, review: publicReview(review) } as const;
+  } catch (error) {
+    console.error("Review could not be saved", error instanceof Error ? error.name : "Unknown error");
+    return { ok: false, error: "Could not save your review. Please try again." } as const;
   }
 }

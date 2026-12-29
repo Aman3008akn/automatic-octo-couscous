@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getRelatedProducts } from "@/server/recommendations";
 import { getProductReviews } from "@/server/reviews";
+import { LiveRefresher } from "@/components/providers/realtime-provider";
 import ProductDetailClient from "./client";
 
 export default async function ProductDetailPage({ params }: { params: { slug: string } }) {
@@ -54,26 +55,29 @@ export default async function ProductDetailPage({ params }: { params: { slug: st
   ]);
 
   return (
-    <ProductDetailClient
-      product={{
-        id: product.id,
-        slug: product.slug,
-        title: product.title,
-        description: product.description,
-        brand: product.brand,
-        condition: product.condition,
-        categoryName: product.category.name,
-        resellerName: product.resellerProfile.storeName?.trim() || product.resellerProfile.legalName,
-        fulfillmentMode: product.resellerProfile.fulfillmentMode,
-        mainVariantId: mainVariant?.id ?? "",
-        sku: mainVariant?.sku ?? "",
-        priceCents,
-        compareAtCents,
-        availableStock,
-        images: product.images.map((i) => i.url),
-      }}
-      relatedProducts={relatedProducts}
-      reviewStats={reviewStats}
-    />
+    <>
+      <LiveRefresher topics={["catalog"]} productId={product.id} />
+      <ProductDetailClient
+        product={{
+          id: product.id,
+          slug: product.slug,
+          title: product.title,
+          description: product.description,
+          brand: product.brand,
+          condition: product.condition,
+          categoryName: product.category.name,
+          resellerName: product.resellerProfile.storeName?.trim() || product.resellerProfile.legalName,
+          fulfillmentMode: product.resellerProfile.fulfillmentMode,
+          mainVariantId: mainVariant?.id ?? "",
+          sku: mainVariant?.sku ?? "",
+          priceCents,
+          compareAtCents,
+          availableStock,
+          images: product.images.map((i) => i.url),
+        }}
+        relatedProducts={relatedProducts}
+        reviewStats={reviewStats}
+      />
+    </>
   );
 }

@@ -2,18 +2,22 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { getAdminResellerApplications } from "@/server/admin-resellers";
+import { getAdminResellerApplications, getApprovedResellersAdmin } from "@/server/admin-resellers";
 import {
   clearResellerApplications,
   decideResellerApplication,
   deleteResellerApplication,
 } from "@/server/reseller-applications";
+import { saveResellerPickupPinForAdmin } from "@/server/delivery-actions";
+import { PickupPin } from "@/components/storefront/pickup-pin";
+import { LiveStatusBadge, useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import type { ResellerStatus } from "@prisma/client";
 
 type ApplicationItem = Awaited<ReturnType<typeof getAdminResellerApplications>>[number];
+type ApprovedSeller = Awaited<ReturnType<typeof getApprovedResellersAdmin>>[number];
 
 const STATUS_TABS: readonly (ResellerStatus | "ALL")[] = [
   "ALL",
@@ -28,6 +32,7 @@ export default function AdminResellersQueuePage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
+  const [approvedSellers, setApprovedSellers] = useState<ApprovedSeller[]>([]);
   const [statusFilter, setStatusFilter] = useState<ResellerStatus | "ALL">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -48,13 +53,17 @@ export default function AdminResellersQueuePage() {
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  function loadQueue() {
-    setLoading(true);
+  function loadQueue(silent = false) {
+    if (!silent) setLoading(true);
     setLoadError(null);
-    getAdminResellerApplications(statusFilter, searchQuery)
-      .then((res) => {
+    Promise.all([
+      getAdminResellerApplications(statusFilter, searchQuery),
+      getApprovedResellersAdmin(),
+    ])
+      .then(([res, sellers]) => {
         const data = res || [];
         setApplications(data);
+        setApprovedSellers(sellers || []);
         setSelectedApp((prev) => {
           if (!prev) return null;
           return data.find((a) => a?.id === prev.id) ?? null;
@@ -62,9 +71,11 @@ export default function AdminResellersQueuePage() {
       })
       .catch((err: any) => {
         console.error("Failed to load applications queue:", err);
-        setLoadError(err?.message || "Failed to load reseller applications. You may not have administrative privileges.");
+        if (!silent) setLoadError(err?.message || "Failed to load reseller applications. You may not have administrative privileges.");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   }
 
   useEffect(() => {
@@ -72,6 +83,10 @@ export default function AdminResellersQueuePage() {
     setConfirmDeleteId(null);
     loadQueue();
   }, [statusFilter, searchQuery]);
+
+  useRealtimeRefresh(["resellers"], () => {
+    loadQueue(true);
+  });
 
   function handleOpenDrawer(app: ApplicationItem) {
     setSelectedApp(app);
@@ -179,7 +194,10 @@ export default function AdminResellersQueuePage() {
       {/* Header */}
       <div className="mb-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">Admin Moderation Queue</span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">Admin Moderation Queue</span>
+            <LiveStatusBadge />
+          </div>
           <h1 className="text-3xl font-display font-bold text-ink">Reseller Applications</h1>
         </div>
 
@@ -305,7 +323,7 @@ export default function AdminResellersQueuePage() {
                   <p className="text-xs text-navy-500 mt-1">Please ensure you are signed in with an administrative account.</p>
                   <Button
                     variant="secondary"
-                    onClick={loadQueue}
+                    onClick={() => loadQueue()}
                     className="mt-4 text-xs font-semibold"
                   >
                     Retry Loading Queue
@@ -489,6 +507,19 @@ export default function AdminResellersQueuePage() {
                   </div>
                 )}
 
+                {selectedApp.profile.status === "APPROVED" && (
+                  <PickupPin
+                    compact
+                    initial={selectedApp.profile.pickupPincode ?? ""}
+                    title="Seller Pickup PIN"
+                    description={selectedApp.profile.pickupPincode
+                      ? "Dispatch PIN used for distance-based delivery charges."
+                      : "No pickup PIN saved. Standard ₹99 shipping applies until set."}
+                    action={(pin) => saveResellerPickupPinForAdmin(selectedApp.profile.id, pin)}
+                    onSaved={() => loadQueue()}
+                  />
+                )}
+
                 {/* Uploaded KYC Documents */}
                 {selectedApp.profile.documents.length > 0 && (
                   <div className="text-xs space-y-1.5">
@@ -645,6 +676,65 @@ export default function AdminResellersQueuePage() {
           </div>
         )}
       </div>
+
+      {/* Approved Sellers Directory & Pickup PINs */}
+      <Card className="mt-8">
+        <CardHeader className="border-b border-line pb-3">
+          <CardTitle className="text-lg">Approved Sellers &amp; Pickup PINs ({approvedSellers.length})</CardTitle>
+          <CardDescription>
+            All active seller profiles (including direct &amp; official accounts without onboarding forms). Standard ₹99 shipping applies until a pickup PIN is set.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-0 divide-y divide-line">
+          {approvedSellers.length === 0 ? (
+            <p className="p-6 text-center text-xs text-navy-500">No approved sellers found.</p>
+          ) : (
+            approvedSellers.map((seller) => (
+              <div
+                key={seller.id}
+                className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+              >
+                <div className="space-y-1 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-ink text-sm">
+                      {seller.storeName || seller.legalName}
+                    </span>
+                    <StatusBadge status="APPROVED" />
+                    <span className="rounded bg-navy-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-navy-800">
+                      {seller.productsCount} {seller.productsCount === 1 ? "product" : "products"}
+                    </span>
+                    <span className="rounded bg-navy-50 px-2 py-0.5 font-mono text-[10px] text-navy-600 border border-line">
+                      {seller.fulfillmentMode}
+                    </span>
+                  </div>
+                  <p className="text-navy-600">
+                    Legal: {seller.legalName} • Contact: {seller.contactPerson} ({seller.contactEmail})
+                    {seller.contactPhone ? ` • ${seller.contactPhone}` : ""}
+                  </p>
+                  {seller.pickupAddressLine1 && (
+                    <p className="text-[11px] text-navy-500">
+                      Address: {seller.pickupAddressLine1}, {seller.pickupCity}, {seller.pickupState}
+                    </p>
+                  )}
+                </div>
+
+                <div className="w-full lg:w-96 shrink-0">
+                  <PickupPin
+                    compact
+                    initial={seller.pickupPincode}
+                    title={`Pickup PIN (${seller.storeName || seller.legalName})`}
+                    description={seller.pickupPincode
+                      ? `Active dispatch PIN: ${seller.pickupPincode}`
+                      : "No pickup PIN saved. Standard ₹99 applies."}
+                    action={(pin) => saveResellerPickupPinForAdmin(seller.id, pin)}
+                    onSaved={() => loadQueue()}
+                  />
+                </div>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
     </main>
   );
 }

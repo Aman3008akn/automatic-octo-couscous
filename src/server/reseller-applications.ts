@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/authz";
+import { broadcastRealtimeBatch } from "./realtime";
 import { buildResellerApplicationWhere } from "@/lib/reseller-application-filters";
 import type { Prisma, ResellerStatus, Role } from "@prisma/client";
 import {
@@ -283,6 +284,10 @@ export async function decideResellerApplication(
 
   revalidatePath("/admin");
   revalidatePath("/admin/resellers");
+  await broadcastRealtimeBatch([
+    { topic: "resellers", event: "resellers.updated", payload: { entityId: applicationId } },
+    { topic: "catalog", event: "catalog.updated" },
+  ]);
   return { ok: true };
 }
 
@@ -330,6 +335,10 @@ async function runApplicationCleanup(options: {
   revalidatePath("/admin");
   revalidatePath("/admin/resellers");
   revalidatePath("/account");
+  await broadcastRealtimeBatch([
+    { topic: "resellers", event: "resellers.updated" },
+    { topic: "catalog", event: "catalog.updated" },
+  ]);
 
   return summary;
 }

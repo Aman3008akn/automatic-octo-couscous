@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useSession } from "@/lib/supabase/hooks";
 import { getAdminProductQueue, moderateProduct } from "@/server/admin-products";
+import { formatOrderINR } from "@/components/orders/order-utils";
+import { LiveStatusBadge, useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
@@ -23,22 +25,28 @@ export default function AdminProductsQueuePage() {
   const [modLoading, setModLoading] = useState(false);
   const [modError, setModError] = useState<string | null>(null);
 
-  function loadQueue() {
-    setLoading(true);
+  function loadQueue(silent = false) {
+    if (!silent) setLoading(true);
     getAdminProductQueue(statusFilter, searchQuery)
       .then((res) => {
         setProducts(res);
-        if (selectedProd) {
-          const updated = res.find((p) => p.id === selectedProd.id);
-          if (updated) setSelectedProd(updated);
-        }
+        setSelectedProd((prev) => {
+          if (!prev) return null;
+          return res.find((p) => p.id === prev.id) ?? null;
+        });
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   }
 
   useEffect(() => {
     loadQueue();
   }, [statusFilter, searchQuery]);
+
+  useRealtimeRefresh(["catalog"], () => {
+    loadQueue(true);
+  });
 
   function handleOpenDrawer(p: ProductItem) {
     setSelectedProd(p);
@@ -78,9 +86,12 @@ export default function AdminProductsQueuePage() {
       {/* Header */}
       <div className="mb-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
-            Slice 2 Catalog Control
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
+              Slice 2 Catalog Control
+            </span>
+            <LiveStatusBadge />
+          </div>
           <h1 className="text-3xl font-display font-bold text-ink">Product Moderation Queue</h1>
         </div>
 
@@ -162,8 +173,8 @@ export default function AdminProductsQueuePage() {
                       </div>
 
                       <div className="text-right flex sm:flex-col items-center sm:items-end justify-between gap-2">
-                        <span className="text-base font-bold text-navy-900">
-                          ${((p.mainVariant?.priceCents ?? 0) / 100).toFixed(2)}
+                        <span className="text-base font-bold text-navy-900 font-mono">
+                          {formatOrderINR(p.mainVariant?.priceCents ?? 0)}
                         </span>
                         <Button variant="secondary" className="text-xs py-1 px-3">
                           Inspect →
@@ -219,7 +230,7 @@ export default function AdminProductsQueuePage() {
                   <p><span className="text-navy-600">Reseller:</span> {selectedProd.resellerProfile.legalName}</p>
                   <p><span className="text-navy-600">Category:</span> {selectedProd.category.name}</p>
                   <p><span className="text-navy-600">Brand / Condition:</span> {selectedProd.brand || "N/A"} ({selectedProd.condition || "New"})</p>
-                  <p><span className="text-navy-600">Price:</span> ${( (selectedProd.mainVariant?.priceCents ?? 0) / 100 ).toFixed(2)} USD</p>
+                  <p><span className="text-navy-600">Price:</span> {formatOrderINR(selectedProd.mainVariant?.priceCents ?? 0)}</p>
                   <p><span className="text-navy-600">Stock Count:</span> {selectedProd.mainVariant?.inventoryCount} Units</p>
                 </div>
 

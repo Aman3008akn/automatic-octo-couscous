@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/authz";
+import { broadcastRealtime } from "./realtime";
 
 export type PayoutActionResult =
   | { ok: true }
@@ -46,7 +47,7 @@ export async function getResellerPayoutOverview() {
 
   const netEarningsCents = grossSalesCents - platformFeeCents;
 
-  // Fetch payout logs from AuditLog entity "Payout"
+  // Fetch payout requests by this user and reconcile admin approvals by reference/entityId
   const payoutLogs = await prisma.auditLog.findMany({
     where: {
       entityType: "Payout",
@@ -55,20 +56,57 @@ export async function getResellerPayoutOverview() {
     orderBy: { createdAt: "desc" },
   });
 
+  const requestRefs = payoutLogs.map((log) => log.entityId);
+  const processedLogs = requestRefs.length
+    ? await prisma.auditLog.findMany({
+        where: {
+          entityType: "Payout",
+          entityId: { in: requestRefs },
+          action: "payout.processed",
+        },
+        select: { entityId: true, afterJson: true },
+      })
+    : [];
+
+  const processedRefs = new Set<string>(processedLogs.map((l) => l.entityId));
+  for (const log of processedLogs) {
+    const after = (log.afterJson as { reference?: string } | null) ?? {};
+    if (after.reference) processedRefs.add(after.reference);
+  }
+
   let paidOutCents = 0;
-  const payouts = payoutLogs.map((log) => {
+  const seenRefs = new Set<string>();
+  const payouts: {
+    id: string;
+    amountCents: number;
+    status: string;
+    reference: string;
+    createdAt: Date;
+  }[] = [];
+
+  for (const log of payoutLogs) {
     const after = (log.afterJson as { amountCents?: number; status?: string; reference?: string }) ?? {};
-    if (after.status === "PROCESSED") {
-      paidOutCents += after.amountCents ?? 0;
+    const reference = after.reference ?? log.entityId;
+    if (seenRefs.has(reference)) continue;
+    seenRefs.add(reference);
+
+    const isProcessed =
+      log.action === "payout.processed" ||
+      after.status === "PROCESSED" ||
+      processedRefs.has(log.entityId) ||
+      processedRefs.has(reference);
+    const amountCents = after.amountCents ?? 0;
+    if (isProcessed) {
+      paidOutCents += amountCents;
     }
-    return {
+    payouts.push({
       id: log.id,
-      amountCents: after.amountCents ?? 0,
-      status: after.status ?? "PENDING",
-      reference: after.reference ?? log.id.slice(0, 10),
+      amountCents,
+      status: isProcessed ? "PROCESSED" : after.status ?? "PENDING",
+      reference,
       createdAt: log.createdAt,
-    };
-  });
+    });
+  }
 
   const availableCents = Math.max(0, netEarningsCents - paidOutCents);
 
@@ -111,6 +149,7 @@ export async function requestResellerPayout(amountCents: number): Promise<Payout
       },
     });
 
+    await broadcastRealtime("resellers", "payouts.updated", { entityId: ref });
     return { ok: true };
   } catch (error) {
     return { ok: false, error: (error as Error).message };
@@ -131,18 +170,51 @@ export async function getAdminPayoutQueue() {
     orderBy: { createdAt: "desc" },
   });
 
-  return logs.map((log) => {
+  const processedRefs = new Set<string>();
+  for (const log of logs) {
+    const after = (log.afterJson as { status?: string; reference?: string }) ?? {};
+    if (after.status === "PROCESSED" || log.action === "payout.processed") {
+      processedRefs.add(after.reference ?? log.entityId);
+    }
+  }
+
+  const seenRefs = new Set<string>();
+  const queue: {
+    id: string;
+    entityId: string;
+    amountCents: number;
+    status: string;
+    reference: string;
+    actorName: string;
+    createdAt: Date;
+  }[] = [];
+
+  for (const log of logs) {
     const after = (log.afterJson as { amountCents?: number; status?: string; reference?: string }) ?? {};
-    return {
+    const reference = after.reference ?? log.entityId;
+    if (seenRefs.has(reference)) continue;
+    seenRefs.add(reference);
+
+    const isProcessed = processedRefs.has(reference);
+    const requestLog = isProcessed
+      ? logs.find((item) => {
+          const itemAfter = (item.afterJson as { reference?: string }) ?? {};
+          return (itemAfter.reference ?? item.entityId) === reference && item.action === "payout.request";
+        }) ?? log
+      : log;
+
+    queue.push({
       id: log.id,
       entityId: log.entityId,
       amountCents: after.amountCents ?? 0,
-      status: after.status ?? "PENDING",
-      reference: after.reference ?? log.entityId,
-      actorName: log.actor?.name || log.actor?.email || "Reseller",
-      createdAt: log.createdAt,
-    };
-  });
+      status: isProcessed ? "PROCESSED" : after.status ?? "PENDING",
+      reference,
+      actorName: requestLog.actor?.name || requestLog.actor?.email || "Reseller",
+      createdAt: requestLog.createdAt,
+    });
+  }
+
+  return queue;
 }
 
 /**
@@ -158,6 +230,17 @@ export async function processAdminPayout(auditLogId: string): Promise<PayoutActi
   }
 
   const after = (log.afterJson as { amountCents?: number; reference?: string }) ?? {};
+  const existingProcessed = await prisma.auditLog.findFirst({
+    where: {
+      entityType: "Payout",
+      entityId: log.entityId,
+      action: "payout.processed",
+    },
+    select: { id: true },
+  });
+  if (existingProcessed) {
+    return { ok: false, error: "This payout has already been processed." };
+  }
 
   try {
     await prisma.auditLog.create({
@@ -170,6 +253,7 @@ export async function processAdminPayout(auditLogId: string): Promise<PayoutActi
       },
     });
 
+    await broadcastRealtime("resellers", "payouts.updated", { entityId: log.entityId });
     return { ok: true };
   } catch (error) {
     return { ok: false, error: (error as Error).message };

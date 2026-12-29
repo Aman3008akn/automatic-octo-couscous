@@ -8,6 +8,7 @@ import {
 } from "@/server/orders";
 import { getDeliverySchedule } from "@/lib/order-policies";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { LiveStatusBadge, useRealtimeRefresh } from "@/components/providers/realtime-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 
@@ -23,16 +24,22 @@ export default function ResellerFulfillmentOrdersPage() {
   const [verifyingQcId, setVerifyingQcId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
-  function loadQueue() {
-    setLoading(true);
+  function loadQueue(silent = false) {
+    if (!silent) setLoading(true);
     getResellerFulfillmentOrders()
       .then((res) => setItems(res))
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   }
 
   useEffect(() => {
     loadQueue();
   }, []);
+
+  useRealtimeRefresh(["orders"], () => {
+    loadQueue(true);
+  });
 
   async function handleVerifyQc(orderId: string, orderNumber: string) {
     setVerifyingQcId(orderId);
@@ -75,9 +82,12 @@ export default function ResellerFulfillmentOrdersPage() {
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="mb-6">
-        <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
-          Reseller Operations
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-mono font-medium text-amber-500 uppercase tracking-wider">
+            Reseller Operations
+          </span>
+          <LiveStatusBadge />
+        </div>
         <h1 className="text-3xl font-display font-bold text-ink">Fulfillment &amp; Order Queue</h1>
         <p className="text-xs text-navy-600 mt-1">
           Verify Quality Check before shipping/delivery. All orders are promised within 7 days.

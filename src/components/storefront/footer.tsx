@@ -1,12 +1,11 @@
 import Link from "next/link";
 import { CartygoLogoIcon } from "@/components/ui/cartygo-logo";
-import { ChristmasVillage } from "@/components/layout/christmas-effects";
 
 export function Footer() {
   return (
-    <footer className="relative overflow-hidden border-t border-line bg-navy-900 text-navy-100">
+    <footer className="relative overflow-hidden border-t border-line bg-[#08162f] text-navy-100">
       {/* Newsletter Strip */}
-      <div className="bg-navy-800 border-b border-navy-700 py-8">
+      <div className="bg-[#102446] border-b border-navy-700 py-8">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="space-y-1 text-center md:text-left">
             <h3 className="text-lg font-bold text-white">Subscribe to Cartygo Insider</h3>
@@ -16,7 +15,7 @@ export function Footer() {
             <input 
               type="email" 
               placeholder="Enter your email address" 
-              className="w-full px-4 py-3 rounded-l-md text-ink outline-none border-none text-sm"
+              className="min-w-0 w-full px-4 py-3 rounded-l-md text-ink outline-none border-none text-sm"
             />
             <button className="bg-amber-500 hover:bg-amber-600 text-navy-900 font-bold px-6 py-3 rounded-r-md transition-colors text-sm">
               Subscribe
@@ -73,12 +72,12 @@ export function Footer() {
           </div>
 
           {/* Col 5: Support */}
-          <div className="space-y-4">
+          <div className="space-y-4 max-[380px]:col-span-2">
             <h3 className="font-bold text-white text-sm uppercase tracking-wider">Contact Us</h3>
             <ul className="space-y-2.5 text-xs text-navy-300 font-medium">
               <li className="flex items-center gap-2">
                 <span className="text-amber-500">✉</span>
-                <a href="mailto:admindesk@cartygo.com" className="hover:text-white transition-colors">
+                <a href="mailto:admindesk@cartygo.com" className="[overflow-wrap:anywhere] hover:text-white transition-colors">
                   admindesk@cartygo.com
                 </a>
               </li>
@@ -98,20 +97,14 @@ export function Footer() {
           </div>
         </div>
 
-        {/* Bottom copyright row */}
-        <div className="pt-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-navy-400">
-          <p>© {new Date().getFullYear()} Cartygo Marketplace Inc. All rights reserved.</p>
-
-          <div className="flex items-center gap-4">
-            <Link href="#" className="hover:text-white transition-colors">Privacy Policy</Link>
-            <Link href="#" className="hover:text-white transition-colors">Terms of Service</Link>
-            <Link href="#" className="hover:text-white transition-colors">Seller Agreement</Link>
-          </div>
-        </div>
+        <nav aria-label="Marketplace policies" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-6 text-xs text-navy-200 sm:gap-x-7">
+          <span aria-hidden="true" className="hidden text-[#ffdb91] sm:inline">✦</span>
+          <Link href="#" className="hover:text-white transition-colors">Privacy Policy</Link>
+          <Link href="#" className="hover:text-white transition-colors">Terms of Service</Link>
+          <Link href="#" className="hover:text-white transition-colors">Seller Agreement</Link>
+          <span aria-hidden="true" className="hidden text-[#ffdb91] sm:inline">✦</span>
+        </nav>
       </div>
-
-      {/* Illustrated Animated Christmas Village Skyline */}
-      <ChristmasVillage />
     </footer>
   );
 }

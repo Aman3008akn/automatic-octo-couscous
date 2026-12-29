@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSession } from "@/lib/supabase/hooks";
 import { getCart, updateCartItemQuantity, removeFromCart, saveForLater } from "@/server/cart";
-import { notifyCartUpdated } from "@/lib/cart-events";
+import { notifyCartUpdated, subscribeCrossTabCart } from "@/lib/cart-events";
+import { useRealtimeRefresh } from "@/components/providers/realtime-provider";
+import { DeliveryPrice, useDeliveryQuote, lastDeliveryPin } from "@/components/storefront/delivery-quote";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 
@@ -19,10 +21,12 @@ export default function CartPage() {
   const [updatingItemId, setUpdatingItemId] = useState<string | null>(null);
   const [cart, setCart] = useState<CartData | null>(null);
 
+  const delivery = useDeliveryQuote(cart);
+
   function loadCart() {
     setLoading(true);
     setLoadError(null);
-    getCart()
+    getCart(lastDeliveryPin())
       .then((res) => setCart(res))
       .catch((err: any) => {
         console.error("Failed to load cart:", err);
@@ -33,7 +37,7 @@ export default function CartPage() {
 
   async function loadCartSilently() {
     try {
-      const res = await getCart();
+      const res = await getCart(lastDeliveryPin());
       setCart(res);
     } catch (err: any) {
       setActionError(err?.message || "Failed to refresh cart.");
@@ -47,6 +51,21 @@ export default function CartPage() {
       setLoading(false);
     }
   }, [session, sessionStatus]);
+
+  useEffect(() => {
+    if (!session) return;
+    return subscribeCrossTabCart(() => {
+      void loadCartSilently();
+    });
+  }, [session]);
+
+  useRealtimeRefresh(
+    ["catalog", "resellers", "orders"],
+    () => {
+      if (session) void loadCartSilently();
+    },
+    { enabled: Boolean(session) }
+  );
 
   async function handleQuantityChange(cartItemId: string, newQty: number) {
     setUpdatingItemId(cartItemId);
@@ -226,7 +245,7 @@ export default function CartPage() {
           <div className="bg-white rounded-xl shadow-sm border border-line overflow-hidden">
             <div className="bg-navy-50/50 border-b border-line p-4 px-6 flex items-center justify-between">
               <h2 className="text-lg font-bold text-navy-900">Items in your cart</h2>
-              <span className="text-xs text-navy-500 font-medium">Free delivery over ₹999</span>
+              <span className="text-xs text-navy-500 font-medium">Free delivery from ₹999</span>
             </div>
 
             <div className="divide-y divide-line">
@@ -358,11 +377,12 @@ export default function CartPage() {
                 <span className="font-semibold text-navy-900">₹{(totalMrpCents / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span>
               </div>
 
-              <div className="flex justify-between items-center">
-                <span className="font-medium">Shipping Fee</span>
-                <span className="font-bold text-success">
-                  {cart.shippingCents === 0 ? "FREE" : `₹${(cart.shippingCents / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`}
-                </span>
+              <div className="space-y-3 rounded-xl border border-line bg-navy-50/50 p-3.5">
+                <label htmlFor="delivery-pin" className="block text-xs font-semibold text-navy-900">Delivery PIN code</label>
+                <input id="delivery-pin" inputMode="numeric" maxLength={6} placeholder="Enter 6-digit PIN"
+                  value={delivery.pin} onChange={e => delivery.changePin(e.target.value)}
+                  className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" />
+                <DeliveryPrice delivery={delivery} />
               </div>
 
               <div className="flex justify-between items-center">
@@ -378,8 +398,8 @@ export default function CartPage() {
               </div>
 
               <div className="pt-4 mt-2 border-t border-dashed border-line flex justify-between items-center text-lg font-bold text-navy-900">
-                <span>Total Amount</span>
-                <span>₹{(cart.totalCents / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span>
+                <span>{delivery.quoted ? "Total Amount" : "Before shipping"}</span>
+                <span>₹{(delivery.totalCents / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span>
               </div>
 
               {isDiscounted && (

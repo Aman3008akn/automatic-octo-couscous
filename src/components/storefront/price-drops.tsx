@@ -13,14 +13,14 @@ export function PriceDrops({ products }: PriceDropsProps) {
   }
 
   return (
-    <section data-midnight-section="true" className="relative">
+    <section className="relative">
       <div className="mb-5 flex items-center justify-between gap-2">
-        <h2 className="font-display text-[22px] font-semibold tracking-tight text-[#103f33] sm:text-3xl">
+        <h2 className="font-display text-[22px] font-semibold tracking-tight text-[#0b1939] sm:text-3xl">
           Price drops
         </h2>
         <Link
           href="/search?sort=price_asc#products"
-          className="group flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#b32032] hover:underline sm:text-sm"
+          className="group flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#905b12] hover:underline sm:text-sm"
         >
           <span>View all deals</span>
           <span className="transition-transform duration-200 group-hover:translate-x-1">→</span>

@@ -3,9 +3,10 @@ import { getCart, addToCart, updateCartItemQuantity, removeFromCart } from "@/se
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/authz";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    const cart = await getCart();
+    const pin = new URL(req.url).searchParams.get("postalCode") ?? "";
+    const cart = await getCart(pin);
     return NextResponse.json({ ok: true, data: cart });
   } catch (error: any) {
     // If not signed in or error, return empty cart gracefully

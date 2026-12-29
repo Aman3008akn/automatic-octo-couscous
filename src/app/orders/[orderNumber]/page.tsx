@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { getOrderById } from "@/server/orders";
 import { requireSession } from "@/lib/authz";
+import { LiveRefresher, LiveStatusBadge } from "@/components/providers/realtime-provider";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { OrderTimeline } from "@/components/orders/order-timeline";
@@ -71,6 +72,7 @@ export default async function OrderDetailsPage({
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8 min-h-screen">
+      <LiveRefresher topics={["orders", "support"]} orderNumber={order.orderNumber} />
       {/* Top Breadcrumb & Action Header */}
       <div className="mb-6 rounded-2xl border border-line bg-white p-5 sm:p-7 shadow-sm">
         <Link
@@ -88,6 +90,7 @@ export default async function OrderDetailsPage({
                 Order #{order.orderNumber}
               </h1>
               <StatusBadge status={order.status} />
+              <LiveStatusBadge />
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-navy-600">
               <span className="inline-flex items-center gap-1.5">

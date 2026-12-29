@@ -1,6 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { withDelivery, quoteDelivery } from "./shipping";
 import { requireSession } from "@/lib/authz";
 import { priceCart, priceCartLine } from "@/lib/christmas-spin";
 
@@ -50,7 +51,7 @@ export async function getHeaderSummary() {
 /**
  * Get current signed-in user's cart with items and total calculation.
  */
-export async function getCart() {
+export async function getCart(postalCode = "") {
   const session = await requireSession();
   const userId = (session.user as { id: string }).id;
 
@@ -70,8 +71,10 @@ export async function getCart() {
       id: cart?.id ?? null,
       items: [],
       subtotalCents: 0,
+      delivery: quoteDelivery([], postalCode, true),
       shippingCents: 0,
       taxCents: 0,
+      taxLabel: "Estimated GST (18%)",
       totalCents: 0,
       spinVariantId: null,
     };
@@ -87,7 +90,7 @@ export async function getCart() {
         product: {
           include: {
             images: { take: 1, orderBy: { sortOrder: "asc" } },
-            resellerProfile: { select: { storeName: true, legalName: true, id: true, fulfillmentMode: true, status: true } },
+            resellerProfile: { select: { storeName: true, legalName: true, id: true, fulfillmentMode: true, status: true, pickupPincode: true } },
           },
         },
         inventory: true,
@@ -97,6 +100,7 @@ export async function getCart() {
 
   const variantMap = new Map(variants.map((v) => [v.id, v]));
 
+  const pickupPins = new Set<string | null>();
   let subtotalCents = 0;
 
   const detailedItems = cart.items.map((item) => {
@@ -110,6 +114,7 @@ export async function getCart() {
     );
     if (isSellable) {
       subtotalCents += line.lineTotalCents;
+      pickupPins.add(v.product.resellerProfile.pickupPincode);
     }
 
     const isCartygoFulfill = v?.product.resellerProfile.fulfillmentMode === "cartygo" || v?.product.resellerProfile.fulfillmentMode === "cartigo";
@@ -142,7 +147,7 @@ export async function getCart() {
     id: cart.id,
     items: detailedItems,
     spinVariantId,
-    ...priceCart(subtotalCents, !!spinVariantId),
+    ...withDelivery(priceCart(subtotalCents, !!spinVariantId), pickupPins, postalCode),
     taxLabel: spinVariantId ? "Additional tax on regular items" : "Estimated GST (18%)",
   };
 }

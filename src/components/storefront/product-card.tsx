@@ -36,8 +36,8 @@ export function ProductCard({
   priceCents,
   compareAtCents = 0,
   discountPercent = 0,
-  rating = 4.8,
-  reviewCount = 38,
+  rating = 0,
+  reviewCount = 0,
   sellerName = "Verified Reseller",
   availableStock = 10,
   isPriceDrop = false,
@@ -97,40 +97,6 @@ export function ProductCard({
       onMouseLeave={() => setIsHovered(false)}
       className="store-product group relative flex flex-col justify-between rounded-xl bg-white border border-line/80 hover:border-navy-400/80 shadow-[0_2px_8px_rgba(18,23,43,0.04)] hover:shadow-[0_12px_28px_rgba(18,23,43,0.08)] sm:hover:-translate-y-1 transition-all duration-300 overflow-hidden"
     >
-      {/* Sculpted Plush Snow Crest along the top rim of the card */}
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 240 20"
-        preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-x-0 top-0 z-20 h-3.5 w-full"
-      >
-        <defs>
-          <linearGradient id="cardSnowShade" x1="0" y1="0" x2="0" y2="1">
-            <stop stopColor="#FFFFFF" />
-            <stop offset="0.72" stopColor="#F5F8FC" />
-            <stop offset="1" stopColor="#DCE6F2" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M0 0 H240 V6 Q222 15 202 7 T162 10 T120 6 T78 11 T36 7 T0 9 Z"
-          fill="url(#cardSnowShade)"
-        />
-      </svg>
-
-      {/* Delicate Crimson Satin Ribbon Bow Accent (never overlaps top-left discount or top-right wishlist) */}
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 38 22"
-        className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-0 z-20 h-5 w-9 drop-shadow-[0_2px_4px_rgba(82,5,18,0.25)]"
-        fill="none"
-      >
-        <path d="M19 9 C11 9 6 3 10 1.5 C14 0 18 5 19 9 Z" fill="#B11226" stroke="#E8C580" strokeWidth="0.7" />
-        <path d="M19 9 C27 9 32 3 28 1.5 C24 0 20 5 19 9 Z" fill="#B11226" stroke="#E8C580" strokeWidth="0.7" />
-        <path d="M16 9 L12 21 L17 18 L19 10 Z" fill="#8F0E22" />
-        <path d="M22 9 L26 21 L21 18 L19 10 Z" fill="#8F0E22" />
-        <circle cx="19" cy="8.5" r="2.2" fill="#E8C580" />
-      </svg>
-
       <div>
         {/* Top Media Anchor */}
         <Link href={`/products/${slug}`} className="store-photo relative block aspect-[4/3] sm:aspect-square w-full overflow-hidden bg-slate-50/50">
@@ -145,7 +111,7 @@ export function ProductCard({
           {/* Top Badges: Discount or Price Drop */}
           <div className="absolute top-3.5 left-2.5 z-10 flex flex-col gap-1">
             {discountPercent > 0 && (
-              <span className="rounded-full bg-[#ae1e2d] text-white px-2.5 py-0.5 text-[10px] font-bold tracking-wide shadow-sm">
+              <span className="rounded-full bg-[#112548] text-white px-2.5 py-0.5 text-[10px] font-bold tracking-wide shadow-sm">
                 ↓ {discountPercent}%
               </span>
             )}
@@ -195,9 +161,17 @@ export function ProductCard({
 
           {/* Rating */}
           <div className="flex items-center gap-1.5 text-[11px]">
-            <span className="text-amber-500 font-bold text-xs">★</span>
-            <span className="font-bold text-navy-900">{rating.toFixed(1)}</span>
-            <span className="text-navy-400 text-[10px]">({reviewCount})</span>
+            {reviewCount ? (
+              <>
+                <span className="text-amber-500 font-bold text-xs">★</span>
+                <span className="font-bold text-navy-900">{rating.toFixed(1)}</span>
+                <span className="text-navy-500">({reviewCount})</span>
+              </>
+            ) : (
+              <Link href={`/products/${slug}#reviews`} className="font-medium text-navy-600 hover:underline">
+                ☆ Be the first to review
+              </Link>
+            )}
           </div>
 
           {/* Price & Delivery Meta */}
@@ -210,7 +184,7 @@ export function ProductCard({
             </div>
 
             <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 mt-1 flex items-center gap-1">
-              <span>●</span> Free Delivery • Tomorrow
+              <span>●</span> Free delivery from ₹999
             </p>
           </div>
         </div>
@@ -218,7 +192,6 @@ export function ProductCard({
 
       {/* Understated + Add CTA Button */}
       <div className="relative p-4 pt-0">
-        {addedSuccess && <span className="gift-wrap-pop" aria-hidden="true">🎁</span>}
         <button
           type="button"
           onClick={handleAddToCart}
@@ -226,7 +199,7 @@ export function ProductCard({
           className={`w-full h-8 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 active:scale-[0.98] ${
             addedSuccess
               ? "bg-emerald-600 text-white shadow-sm"
-              : "border border-[#145143] text-[#145143] hover:bg-[#145143] hover:text-white bg-transparent"
+              : "border border-[#10264c] text-[#10264c] hover:bg-[#10264c] hover:text-white bg-transparent"
           }`}
         >
           {adding ? (

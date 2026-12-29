@@ -1,21 +1,26 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { ReviewGallery, ReviewPhotoPicker } from "./review-photos";
 import { useSession } from "@/lib/supabase/hooks";
-import { submitProductReview, type ReviewItem, type ReviewStats } from "@/server/reviews";
+import { submitProductReview, type ReviewStats } from "@/server/reviews";
 import { Button } from "@/components/ui/button";
 
 interface ProductReviewsProps {
   productId: string;
-  productSlug?: string;
+  productSlug: string;
   initialStats: ReviewStats;
 }
 
 export function ProductReviews({ productId, productSlug, initialStats }: ProductReviewsProps) {
   const { data: session } = useSession();
 
-  const [reviews, setReviews] = useState<ReviewItem[]>(initialStats.reviews || []);
-  const [stats, setStats] = useState<ReviewStats>(initialStats);
+  // The server action revalidates this product, including the ratings above the fold.
+  const stats = initialStats;
+  const reviews = stats.reviews;
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [preparing, setPreparing] = useState(false);
   const [showForm, setShowForm] = useState(false);
 
   // Form State
@@ -40,71 +45,58 @@ export function ProductReviews({ productId, productSlug, initialStats }: Product
       return;
     }
 
+    if (preparing || submitting) return;
     setSubmitting(true);
-
-    const res = await submitProductReview({
-      productId,
-      productSlug,
-      rating,
-      title: title.trim() || undefined,
-      comment: comment.trim(),
-      userName: name.trim() || session?.user?.name || "Verified Customer",
-      userEmail: session?.user?.email,
-    });
-
-    setSubmitting(false);
-
-    if (res.ok && res.review) {
+    try {
+      const attachments = new FormData();
+      for (const photo of photos) attachments.append("photos", photo);
+      const result = await submitProductReview({
+        productId, rating, title: title.trim(), comment: comment.trim(), userName: name.trim(),
+      }, attachments);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
       setSuccess(true);
-      const newReviews = [res.review, ...reviews];
-      setReviews(newReviews);
-
-      // Recalculate stats
-      const total = newReviews.length;
-      const sum = newReviews.reduce((acc, r) => acc + r.rating, 0);
-      const avg = Number((sum / total).toFixed(1));
-
-      const distribution: { [star: number]: number } = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-      newReviews.forEach((r) => {
-        const star = Math.max(1, Math.min(5, Math.round(r.rating)));
-        distribution[star] = (distribution[star] || 0) + 1;
-      });
-
-      setStats({
-        averageRating: avg,
-        totalReviews: total,
-        ratingDistribution: distribution,
-        reviews: newReviews,
-      });
-
-      // Clear form
       setTitle("");
       setComment("");
-      setTimeout(() => {
-        setShowForm(false);
-        setSuccess(false);
-      }, 2500);
-    } else {
-      setError(res.error || "Failed to submit review. Please try again.");
+      setPhotos([]);
+      setRating(5);
+      setShowForm(false);
+    } catch {
+      setError("Could not submit your review. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
   }
 
   return (
-    <section className="mt-16 pt-10 border-t border-line">
+    <section id="reviews" className="mt-16 scroll-mt-48 border-t border-line pt-10">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
         <div>
           <h2 className="text-2xl font-display font-bold text-ink">Customer Reviews & Ratings</h2>
-          <p className="text-xs text-navy-600 mt-1">Verified buyer feedback and authentic ratings</p>
+          <p className="text-xs text-navy-600 mt-1">Ratings and photos from customers</p>
         </div>
         <Button
           type="button"
-          onClick={() => setShowForm(!showForm)}
+          disabled={submitting || preparing}
+          onClick={() => {
+            setSuccess(false);
+            setError(null);
+            if (showForm) setPhotos([]);
+            setShowForm(!showForm);
+          }}
           className="bg-navy-900 text-white hover:bg-navy-800 text-xs font-semibold py-2.5 px-5 rounded-card shadow-sm self-start md:self-auto"
         >
           {showForm ? "✕ Cancel Review" : "★ Write a Review"}
         </Button>
       </div>
 
+      {success && (
+        <p role="status" className="mb-5 rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-900">
+          Thank you! Your review has been published.
+        </p>
+      )}
       {/* Review Submission Form */}
       {showForm && (
         <div className="mb-10 p-6 rounded-2xl border border-navy-200 bg-navy-50/50 shadow-sm animate-in fade-in duration-200">
@@ -122,6 +114,8 @@ export function ProductReviews({ productId, productSlug, initialStats }: Product
                   <button
                     key={star}
                     type="button"
+                    aria-label={`Rate ${star} stars`}
+                    aria-pressed={rating === star}
                     onClick={() => setRating(star)}
                     onMouseEnter={() => setHoverRating(star)}
                     onMouseLeave={() => setHoverRating(null)}
@@ -149,6 +143,7 @@ export function ProductReviews({ productId, productSlug, initialStats }: Product
               </label>
               <input
                 type="text"
+                maxLength={80} aria-label="Your name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={session?.user?.name || "e.g. Ankit Verma"}
@@ -163,6 +158,7 @@ export function ProductReviews({ productId, productSlug, initialStats }: Product
               </label>
               <input
                 type="text"
+                maxLength={120} aria-label="Review headline"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Exceeded expectations! Genuine product"
@@ -177,6 +173,7 @@ export function ProductReviews({ productId, productSlug, initialStats }: Product
               </label>
               <textarea
                 rows={3}
+                maxLength={3000} aria-label="Written review"
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
                 placeholder="What did you like or dislike about the product? How was the delivery and packaging?"
@@ -185,21 +182,26 @@ export function ProductReviews({ productId, productSlug, initialStats }: Product
               />
             </div>
 
-            {error && (
-              <div className="rounded-card bg-danger/10 border border-danger/20 p-3 text-xs font-medium text-danger">
-                ⚠️ {error}
+            {session?.user ? (
+              <ReviewPhotoPicker files={photos} onChange={setPhotos} busy={preparing || submitting}
+                onBusy={setPreparing} onError={setError} />
+            ) : (
+              <div className="rounded-xl border border-dashed border-navy-300 bg-white p-4 text-xs text-navy-700">
+                <Link href={`/login?callbackUrl=${encodeURIComponent("/products/" + productSlug + "#reviews")}`} className="font-bold underline">Sign in</Link>
+                {" "}to add up to 3 product photos with your review.
               </div>
             )}
 
-            {success && (
-              <div className="rounded-card bg-success/10 border border-success/20 p-3 text-xs font-medium text-success">
-                ✓ Thank you! Your review has been successfully submitted.
+            {error && (
+              <div role="alert" className="rounded-card bg-danger/10 border border-danger/20 p-3 text-xs font-medium text-danger">
+                {error}
               </div>
             )}
 
             <div className="pt-2">
               <Button
                 type="submit"
+                disabled={preparing}
                 loading={submitting}
                 className="bg-navy-900 text-white hover:bg-navy-800 text-xs font-semibold py-2.5 px-6 rounded-card"
               >
@@ -215,7 +217,7 @@ export function ProductReviews({ productId, productSlug, initialStats }: Product
         {/* Big Rating Summary */}
         <div className="md:col-span-4 flex flex-col items-center justify-center text-center border-b md:border-b-0 md:border-r border-line pb-6 md:pb-0 md:pr-6">
           <div className="text-5xl font-display font-extrabold text-ink mb-1">
-            {stats.averageRating}
+            {stats.totalReviews ? stats.averageRating : "—"}
           </div>
           <div className="flex items-center gap-1 text-amber-500 text-xl mb-1.5">
             {[1, 2, 3, 4, 5].map((s) => (
@@ -223,11 +225,8 @@ export function ProductReviews({ productId, productSlug, initialStats }: Product
             ))}
           </div>
           <p className="text-xs text-navy-600 font-medium">
-            Based on <span className="font-bold text-ink">{stats.totalReviews}</span> verified ratings
+            {stats.totalReviews} customer {stats.totalReviews === 1 ? "rating" : "ratings"}
           </p>
-          <div className="mt-4 flex items-center gap-1.5 text-[11px] font-medium text-success bg-success/10 px-2.5 py-1 rounded-full">
-            <span>✓ 100% Genuine Reviews</span>
-          </div>
         </div>
 
         {/* Rating Breakdown Bars */}
@@ -307,6 +306,7 @@ export function ProductReviews({ productId, productSlug, initialStats }: Product
               <p className="text-xs text-navy-600 leading-relaxed pt-0.5">
                 {rev.comment}
               </p>
+              <ReviewGallery urls={rev.photoUrls ?? []} name={rev.userName} />
             </div>
           ))
         )}

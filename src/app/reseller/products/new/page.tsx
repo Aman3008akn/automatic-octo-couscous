@@ -47,8 +47,8 @@ export default function NewProductWizardPage() {
 
   const [inventoryCount, setInventoryCount] = useState<number>(20);
 
-  const [priceDollars, setPriceDollars] = useState<string>("49.99");
-  const [compareAtDollars, setCompareAtDollars] = useState<string>("69.99");
+  const [priceDollars, setPriceDollars] = useState<string>("499");
+  const [compareAtDollars, setCompareAtDollars] = useState<string>("699");
 
   const [shippingMode, setShippingMode] = useState("Merchant Shipping (2-Day Delivery)");
   const [returnPolicy, setReturnPolicy] = useState("Cartygo Standard 14-Day Acceptance");
@@ -523,12 +523,12 @@ export default function NewProductWizardPage() {
           {/* STEP 6: Pricing */}
           {step === 6 && (
             <CardContent className="pt-6 space-y-4">
-              <CardTitle>Step 6: Listing Price & MSRP</CardTitle>
-              <CardDescription>Define sale price ($ USD) and optional compare-at MSRP price.</CardDescription>
+              <CardTitle>Step 6: Listing Price &amp; MRP</CardTitle>
+              <CardDescription>Define sale price (₹ INR) and optional compare-at MRP price.</CardDescription>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold uppercase text-navy-600 mb-1">Sale Price ($ USD) *</label>
+                  <label className="block text-xs font-semibold uppercase text-navy-600 mb-1">Sale Price (₹ INR) *</label>
                   <input
                     type="number"
                     step="0.01"
@@ -536,20 +536,20 @@ export default function NewProductWizardPage() {
                     required
                     value={priceDollars}
                     onChange={(e) => setPriceDollars(e.target.value)}
-                    placeholder="49.99"
+                    placeholder="499"
                     className="w-full rounded-card border border-line bg-white px-3.5 py-2 text-sm font-bold text-ink outline-none focus:border-navy-400"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase text-navy-600 mb-1">Compare-At / MSRP Price ($ USD)</label>
+                  <label className="block text-xs font-semibold uppercase text-navy-600 mb-1">Compare-At / MSRP Price (₹ INR)</label>
                   <input
                     type="number"
                     step="0.01"
                     min="0.00"
                     value={compareAtDollars}
                     onChange={(e) => setCompareAtDollars(e.target.value)}
-                    placeholder="69.99"
+                    placeholder="699"
                     className="w-full rounded-card border border-line bg-white px-3.5 py-2 text-sm text-navy-600 outline-none focus:border-navy-400"
                   />
                 </div>
@@ -614,7 +614,7 @@ export default function NewProductWizardPage() {
                   <CardFooter className="p-4 pt-2 flex items-center justify-between border-t border-line">
                     <div>
                       <span className="text-[10px] font-mono uppercase text-navy-400">SKU: {sku}</span>
-                      <p className="text-lg font-bold text-navy-900">${parseFloat(priceDollars || "0").toFixed(2)}</p>
+                      <p className="text-lg font-bold text-navy-900 font-mono">₹{Math.round(parseFloat(priceDollars || "0")).toLocaleString("en-IN")}</p>
                     </div>
                     <span className="text-xs text-success font-medium">{inventoryCount} Available</span>
                   </CardFooter>

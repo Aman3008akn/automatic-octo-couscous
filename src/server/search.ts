@@ -1,6 +1,7 @@
 "use server";
 
 import { unstable_cache } from "next/cache";
+import { withProductRatings } from "./product-ratings";
 import { prisma } from "@/lib/prisma";
 
 export type SearchParams = {
@@ -147,8 +148,6 @@ export async function searchCatalog(params: SearchParams = {}) {
         discountPercent,
         sellerName,
         availableStock: variant?.inventory?.available ?? 0,
-        rating: 4.8,
-        reviewCount: 42 + (p.title.length % 50),
       };
     });
 
@@ -163,7 +162,7 @@ export async function searchCatalog(params: SearchParams = {}) {
     }
 
     return {
-      items,
+      items: await withProductRatings(items),
       totalCount,
     };
   } catch (error) {
